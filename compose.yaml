@@ -1,0 +1,387 @@
+# Atalaya — sistema comunitario de alerta temprana, en microservicios con Docker Compose.
+# Cada servicio tiene su imagen y su contenedor, y se comunican por `atalaya_network`.
+#
+#   nodo ESP32 ─MQTT→ mosquitto ─→ puente-mqtt ─→ Supabase (lecturas_sensores)
+#   motor de riesgo (Carlos) ─→ Supabase (eventos_riesgo)
+#   emergencias-worker ─→ Supabase + whatsapp (alertas por zona, con prioridad)
+#   monitor-nodos ─→ Supabase (aviso nodo_offline a las autoridades)
+#   navegador ─→ frontend (React + Nginx:5173) ─→ backend (Django:8000)
+#   backend ─→ whatsapp (Node:3001), ollama (11434), Supabase
+#   whatsapp ─→ backend (webhooks firmados: ALTA, BAJA y estado de cada alerta)
+#
+# Perfiles:
+#   real  sistema completo, con WhatsApp, Ollama y datos persistentes.
+#   ci    API con adaptadores falsos y datos temporales, para Postman.
+#   iot   broker MQTT y puente hacia Supabase (backend/.env.iot lo activa).
+#   ia    Ollama en el modo prueba.
+#
+# El perfil real no necesita backend/.env: levantar.sh genera los secretos
+# internos en backend/.env.secretos y suma los archivos de cada integración
+# (backend/.env.supabase, .env.gmail, .env.google, .env.ia, .env.iot) con
+# --env-file. Sin .env.gmail los correos quedan en Mailpit; sin Supabase el
+# monitoreo y las alertas responden "no configurado" (nunca se simulan).
+x-entorno-real: &entorno-real
+  SECRET_KEY: "${SECRET_KEY:?Falta SECRET_KEY: ejecuta ./levantar.sh, que la genera}"
+  JWT_SECRET_KEY: "${JWT_SECRET_KEY:?Falta JWT_SECRET_KEY: ejecuta ./levantar.sh, que la genera}"
+  WHATSAPP_WEBHOOK_TOKEN: "${WHATSAPP_WEBHOOK_TOKEN:?Falta WHATSAPP_WEBHOOK_TOKEN: ejecuta ./levantar.sh}"
+  # Dentro de la red Docker los servicios se llaman por su nombre
+  WHATSAPP_API_URL: "http://whatsapp:3001"
+  OLLAMA_URL: "http://ollama:11434"
+  OLLAMA_MODEL: "${OLLAMA_MODEL_CI:-qwen2.5:0.5b}"
+  DATABASE_URL: "postgres://${POSTGRES_USER:-atalaya_user}:${POSTGRES_PASSWORD:?Falta POSTGRES_PASSWORD: ejecuta ./levantar.sh}@postgres:5432/${POSTGRES_DB:-atalaya_db}"
+  DB_SSL_REQUIRE: "False"
+  DEBUG: "False"
+  REDIS_URL: "redis://redis:6379/0"
+  CANAL_MENSAJERIA: whatsapp
+  GENERADOR_TEXTO: ollama
+  # Google siempre real: sin credenciales responde "no configurado".
+  PROVEEDOR_GOOGLE: google
+  # Con backend/.env.gmail salen por Gmail; si no, se quedan en Mailpit.
+  DESTINO_CORREO: "${DESTINO_CORREO_CI:-mailpit}"
+  EMAIL_USER: "${EMAIL_USER:-}"
+  EMAIL_APP_PASSWORD: "${EMAIL_APP_PASSWORD:-}"
+  GOOGLE_CLIENT_ID: "${GOOGLE_CLIENT_ID:-}"
+  GOOGLE_CLIENT_SECRET: "${GOOGLE_CLIENT_SECRET:-}"
+  GOOGLE_RETORNO_V1: "${GOOGLE_RETORNO_V1:-}"
+  # Emergencias (backend/.env.supabase). Vacío: responde "no configurado".
+  SUPABASE_URL: "${SUPABASE_URL:-}"
+  SUPABASE_SERVICE_KEY: "${SUPABASE_SERVICE_KEY:-}"
+  EMERGENCIAS_NUMERO_WHATSAPP: "${EMERGENCIAS_NUMERO_WHATSAPP:-}"
+  EMERGENCIAS_ESPERA_MINUTOS: "${EMERGENCIAS_ESPERA_MINUTOS:-}"
+  NODO_SIN_SENAL_SEGUNDOS: "${NODO_SIN_SENAL_SEGUNDOS:-}"
+
+# backend/.env es opcional: sirve para ajustes extra (ALLOWED_HOSTS, FRONTEND_URL...).
+x-env-opcional: &env-opcional
+  - path: ./backend/.env
+    required: false
+
+x-backend-ci: &backend-ci
+  build:
+    context: ./backend
+  environment: &entorno-ci
+    SECRET_KEY: "${SECRET_KEY:?Define SECRET_KEY en el archivo de --env-file}"
+    JWT_SECRET_KEY: "${JWT_SECRET_KEY:?Define JWT_SECRET_KEY en el archivo de --env-file}"
+    DATABASE_URL: "postgres://atalaya_ci:solo-pruebas@postgres-ci:5432/atalaya_ci"
+    DB_SSL_REQUIRE: "False"
+    DEBUG: "False"
+    REDIS_URL: "redis://redis:6379/0"
+    CANAL_MENSAJERIA: fake
+    GENERADOR_TEXTO: "${GENERADOR_TEXTO_CI:-fake}"
+    OLLAMA_URL: "http://ollama-ci:11434"
+    OLLAMA_MODEL: "${OLLAMA_MODEL_CI:-qwen2.5:0.5b}"
+    API_LIMITE_ASISTENTE: 100000/min
+    # Por defecto Mailpit. Con backend/.env.gmail los correos salen por Gmail.
+    DESTINO_CORREO: "${DESTINO_CORREO_CI:-mailpit}"
+    EMAIL_USER: "${EMAIL_USER:-}"
+    EMAIL_APP_PASSWORD: "${EMAIL_APP_PASSWORD:-}"
+    # Por defecto Google falso. Con backend/.env.google se usa la cuenta real.
+    PROVEEDOR_GOOGLE: "${PROVEEDOR_GOOGLE_CI:-fake}"
+    GOOGLE_CLIENT_ID: "${GOOGLE_CLIENT_ID:-}"
+    GOOGLE_CLIENT_SECRET: "${GOOGLE_CLIENT_SECRET:-}"
+    GOOGLE_RETORNO_V1: "${GOOGLE_RETORNO_V1:-}"
+    API_LIMITE_ANONIMO: 100000/min
+    API_LIMITE_USUARIO: 100000/min
+    API_LIMITE_SENSIBLE: 100000/min
+    EMAIL_QUEUE_INTERVAL_MS: "200"
+    WHATSAPP_WEBHOOK_TOKEN: "${WHATSAPP_WEBHOOK_TOKEN:-solo-pruebas}"
+    # Emergencias (backend/.env.supabase). Vacío: responde "no configurado".
+    SUPABASE_URL: "${SUPABASE_URL:-}"
+    SUPABASE_SERVICE_KEY: "${SUPABASE_SERVICE_KEY:-}"
+    EMERGENCIAS_NUMERO_WHATSAPP: "${EMERGENCIAS_NUMERO_WHATSAPP:-}"
+    EMERGENCIAS_ESPERA_MINUTOS: "${EMERGENCIAS_ESPERA_MINUTOS:-}"
+    NODO_SIN_SENAL_SEGUNDOS: "${NODO_SIN_SENAL_SEGUNDOS:-}"
+  networks:
+    - atalaya_network
+  restart: unless-stopped
+
+services:
+
+  # ── Backend Django: API v1, cuentas, monitoreo, alertas e IA ──────
+  backend:
+    profiles: [real]
+    build:
+      context: ./backend
+    ports:
+      - "${API_PORT:-8000}:8000"
+    env_file: *env-opcional
+    environment:
+      <<: *entorno-real
+      # Administrador inicial; levantar.sh lo crea con la clave de backend/.env.secretos.
+      DJANGO_SUPERUSER_USERNAME: "${ADMIN_EMAIL:-admin@atalaya.local}"
+      DJANGO_SUPERUSER_EMAIL: "${ADMIN_EMAIL:-admin@atalaya.local}"
+      DJANGO_SUPERUSER_PASSWORD: "${ADMIN_PASSWORD:-}"
+    # Sano cuando ya migró y responde; los workers esperan esto para no ver tablas faltantes.
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import http.client as h; c=h.HTTPConnection('localhost',8000,timeout=3); c.request('GET','/api/v1/salud'); exit(0 if c.getresponse().status<500 else 1)"
+      interval: 5s
+      timeout: 5s
+      retries: 5
+      start_period: 120s
+    depends_on:
+      - ollama
+      - postgres
+      - redis
+    networks:
+      - atalaya_network
+    restart: unless-stopped
+
+  # ── Worker de correos: verificación, recuperación y notificaciones ─
+  # Misma imagen que el backend con otro comando: un correo lento (SMTP)
+  # nunca bloquea la respuesta HTTP.
+  email-worker:
+    profiles: [real]
+    build:
+      context: ./backend
+    command: ["python", "-m", "atalaya.interfaces.workers.tareas_correo"]
+    env_file: *env-opcional
+    environment: *entorno-real
+    depends_on:
+      backend:
+        condition: service_healthy
+      postgres:
+        condition: service_started
+    networks:
+      - atalaya_network
+    restart: unless-stopped
+
+  # ── Microservicio de alertas: eventos_riesgo → WhatsApp por zona ──
+  # Avisa primero a las autoridades y luego a los vecinos, con prioridad en
+  # la cola del gateway. Una sola réplica: guarda el cursor del último evento.
+  emergencias-worker:
+    profiles: [real]
+    build:
+      context: ./backend
+    command: ["python", "-m", "atalaya.interfaces.workers.tareas_emergencias"]
+    env_file: *env-opcional
+    environment: *entorno-real
+    depends_on:
+      backend:
+        condition: service_healthy
+    networks:
+      - atalaya_network
+    restart: unless-stopped
+
+  # ── Microservicio monitor de nodos: un nodo mudo también es alerta ─
+  monitor-nodos:
+    profiles: [real]
+    build:
+      context: ./backend
+    command: ["python", "-m", "atalaya.interfaces.workers.monitor_nodos"]
+    env_file: *env-opcional
+    environment: *entorno-real
+    depends_on:
+      backend:
+        condition: service_healthy
+    networks:
+      - atalaya_network
+    restart: unless-stopped
+
+  # ── Gateway de WhatsApp (Node + Baileys) ──────────────────────────
+  whatsapp:
+    profiles: [real]
+    build:
+      context: ./backend/whatsapp_api
+    environment:
+      PORT: "3001"
+      DJANGO_API_URL: "http://backend:8000"
+      WHATSAPP_WEBHOOK_TOKEN: "${WHATSAPP_WEBHOOK_TOKEN:?Falta WHATSAPP_WEBHOOK_TOKEN: ejecuta ./levantar.sh}"
+    volumes:
+      # La sesión de WhatsApp se conserva entre reinicios (no re-escanear QR)
+      - ./backend/whatsapp_api/auth_info_baileys:/app/auth_info_baileys
+    networks:
+      - atalaya_network
+    restart: unless-stopped
+
+  # ── IA local: asistente y redacción de comunicados ────────────────
+  ollama:
+    profiles: [real]
+    image: ollama/ollama:latest
+    volumes:
+      - atalaya_ollama_models:/root/.ollama
+    networks:
+      - atalaya_network
+    restart: unless-stopped
+
+  # ── Broker MQTT de la red de la maqueta ───────────────────────────
+  # Se publica en el puerto 1883 del equipo: el ESP32 apunta a la IP de esta
+  # computadora. Si ya hay otro broker en ese puerto, cambia MQTT_PORT.
+  mosquitto:
+    profiles: [iot]
+    image: eclipse-mosquitto:2
+    volumes:
+      - ./iot/mosquitto/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
+    ports:
+      - "${MQTT_PORT:-1883}:1883"
+    networks:
+      - atalaya_network
+    restart: unless-stopped
+
+  # ── Puente MQTT → Supabase (nace de ecohack-espe/bridge.js) ───────
+  puente-mqtt:
+    profiles: [iot]
+    build:
+      context: ./iot/puente-mqtt
+    environment:
+      MQTT_URL: "${MQTT_URL:-mqtt://mosquitto:1883}"
+      MQTT_TOPIC: "${MQTT_TOPIC:-ecohack/+/sensores}"
+      # Sin backend/.env.supabase el puente se detiene con un mensaje claro.
+      SUPABASE_URL: "${SUPABASE_URL:-}"
+      SUPABASE_SERVICE_KEY: "${SUPABASE_SERVICE_KEY:-}"
+    depends_on:
+      - mosquitto
+    networks:
+      - atalaya_network
+    restart: unless-stopped
+
+  # ── Base de datos PostgreSQL (cuentas, MFA y cola de correos) ─────
+  postgres:
+    profiles: [real]
+    image: postgres:15-alpine
+    environment:
+      POSTGRES_DB: "${POSTGRES_DB:-atalaya_db}"
+      POSTGRES_USER: "${POSTGRES_USER:-atalaya_user}"
+      POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:?Falta POSTGRES_PASSWORD: ejecuta ./levantar.sh}"
+    volumes:
+      - atalaya_postgres_data:/var/lib/postgresql/data
+    networks:
+      - atalaya_network
+    restart: unless-stopped
+
+  # ── Redis: caché de los límites de peticiones y de avisos repetidos ─
+  redis:
+    image: redis:7.4-alpine
+    networks:
+      - atalaya_network
+    restart: unless-stopped
+
+  # ── Perfil ci: API con adaptadores falsos ─────────────────────────
+  backend-ci:
+    <<: *backend-ci
+    profiles: [ci]
+    environment:
+      <<: *entorno-ci
+      DJANGO_SUPERUSER_USERNAME: staff@prueba.local
+      DJANGO_SUPERUSER_EMAIL: staff@prueba.local
+      DJANGO_SUPERUSER_PASSWORD: clave-larga-123
+    # Crea la cuenta staff que usan las colecciones; existe solo en este perfil.
+    command:
+      - sh
+      - -c
+      - >-
+        until python manage.py migrate --noinput; do sleep 1; done;
+        python manage.py createsuperuser --noinput || true;
+        exec /entrypoint.sh
+    ports:
+      - "${API_PORT:-8000}:8000"
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request as u; u.urlopen('http://localhost:8000/api/v1/salud', timeout=3)"
+      interval: 3s
+      timeout: 5s
+      retries: 40
+    depends_on:
+      - postgres-ci
+      - redis
+      - mailpit
+
+  email-worker-ci:
+    <<: *backend-ci
+    profiles: [ci]
+    command: ["python", "-m", "atalaya.interfaces.workers.tareas_correo"]
+    depends_on:
+      - backend-ci
+
+  # Emergencias en modo prueba: lee Supabase si hay backend/.env.supabase y
+  # "envía" con el canal falso. Sin Supabase solo espera.
+  emergencias-worker-ci:
+    <<: *backend-ci
+    profiles: [ci]
+    command: ["python", "-m", "atalaya.interfaces.workers.tareas_emergencias"]
+    depends_on:
+      - backend-ci
+
+  monitor-nodos-ci:
+    <<: *backend-ci
+    profiles: [ci]
+    command: ["python", "-m", "atalaya.interfaces.workers.monitor_nodos"]
+    depends_on:
+      - backend-ci
+
+  # Datos en memoria: desaparecen al apagar y no tocan los datos reales.
+  postgres-ci:
+    profiles: [ci]
+    image: postgres:15-alpine
+    environment:
+      POSTGRES_DB: atalaya_ci
+      POSTGRES_USER: atalaya_ci
+      POSTGRES_PASSWORD: solo-pruebas
+    tmpfs:
+      - /var/lib/postgresql/data
+    networks:
+      - atalaya_network
+    restart: unless-stopped
+
+  # Solo si se pide con GENERADOR_TEXTO_CI=ollama --profile ia.
+  ollama-ci:
+    profiles: [ia]
+    image: ollama/ollama:latest
+    volumes:
+      - atalaya_ollama_models:/root/.ollama
+    networks:
+      - atalaya_network
+    restart: unless-stopped
+
+  # Captura los correos; Postman lee los códigos desde su API. En real recibe
+  # los correos mientras no exista backend/.env.gmail.
+  mailpit:
+    profiles: [ci, real]
+    image: axllent/mailpit:v1.27
+    ports:
+      - "127.0.0.1:${MAILPIT_PORT:-8025}:8025"
+    networks:
+      - atalaya_network
+    restart: unless-stopped
+
+  # Frontend React: sirve la aplicación y reenvía /api al backend.
+  frontend:
+    profiles: [real]
+    build:
+      context: ./frontend
+    environment:
+      API_DESTINO: http://backend:8000
+    ports:
+      - "${FRONTEND_PORT:-5173}:80"
+    depends_on:
+      - backend
+    networks:
+      - atalaya_network
+    restart: unless-stopped
+
+  frontend-ci:
+    profiles: [ci]
+    build:
+      context: ./frontend
+    environment:
+      API_DESTINO: http://backend-ci:8000
+    ports:
+      - "127.0.0.1:${FRONTEND_PORT:-5173}:80"
+    depends_on:
+      - backend-ci
+    networks:
+      - atalaya_network
+    restart: unless-stopped
+
+networks:
+  atalaya_network:
+    driver: bridge
+
+volumes:
+  atalaya_ollama_models:
+  atalaya_postgres_data:

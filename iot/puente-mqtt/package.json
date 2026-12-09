@@ -1,0 +1,14 @@
+{
+  "name": "atalaya-puente-mqtt",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Puente MQTT -> Supabase de Atalaya: guarda las lecturas de los nodos IoT.",
+  "main": "index.js",
+  "scripts": {
+    "start": "node index.js",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "mqtt": "^5.17.0"
+  }
+}
