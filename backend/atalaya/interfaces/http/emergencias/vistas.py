@@ -8,6 +8,7 @@ prueba y reintentos son solo para staff (los telefonos son datos personales).
 from typing import Any
 
 from rest_framework import serializers
+from rest_framework.parsers import MultiPartParser
 from rest_framework.permissions import IsAdminUser
 from rest_framework.request import Request
 from rest_framework.response import Response
@@ -34,6 +35,30 @@ class NuevoSuscriptor(serializers.Serializer):
     zona = serializers.CharField(max_length=80)
     rol = serializers.ChoiceField(choices=["ciudadano", "autoridad"], default="ciudadano")
     nombre = serializers.CharField(max_length=80, required=False, allow_blank=True, default="")
+
+
+MAX_CSV_BYTES = 1024 * 1024
+
+
+class ArchivoSuscriptores(serializers.Serializer):
+    archivo = serializers.FileField()
+    zona = serializers.CharField(max_length=80, required=False, allow_blank=True, default="")
+
+    def validate_archivo(self, archivo: Any) -> Any:
+        if not archivo.name.lower().endswith((".csv", ".txt")):
+            raise serializers.ValidationError("El archivo debe ser .csv.")
+        if archivo.size > MAX_CSV_BYTES:
+            raise serializers.ValidationError("El archivo supera 1 MB.")
+        return archivo
+
+
+def _texto_csv(archivo: Any) -> str:
+    contenido = archivo.read()
+    try:
+        return str(contenido.decode("utf-8-sig"))
+    except UnicodeDecodeError:
+        # Excel en Windows guarda en latin-1.
+        return str(contenido.decode("latin-1"))
 
 
 class Nodo(serializers.Serializer):
@@ -235,6 +260,27 @@ class SuscriptoresVista(VistaStaff):
             DatosSuscriptor(datos["telefono"], datos["zona"], datos["rol"], datos["nombre"] or None)
         )
         return Response(_suscriptor(creado), status=201)
+
+
+class ImportarSuscriptoresVista(VistaStaff):
+    """CSV con telefono, zona, nombre y rol; la zona del formulario cubre las filas sin zona."""
+
+    parser_classes = [MultiPartParser]
+
+    def post(self, request: Request) -> Response:
+        cuenta_actual(request)
+        datos = validar(ArchivoSuscriptores, request.data)
+        resultado = emergencias.importar_suscriptores().ejecutar(
+            _texto_csv(datos["archivo"]), datos["zona"] or None
+        )
+        return Response(
+            {
+                "nuevos": resultado.nuevos,
+                "actualizados": resultado.actualizados,
+                "total_errores": resultado.total_errores,
+                "errores": [{"linea": e.linea, "motivo": e.motivo} for e in resultado.errores],
+            }
+        )
 
 
 class SuscriptorVista(VistaStaff):

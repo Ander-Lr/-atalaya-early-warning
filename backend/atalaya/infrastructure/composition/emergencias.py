@@ -33,7 +33,11 @@ from atalaya.application.emergencias.puertos import (
     IConexionWhatsApp,
     IFuenteLecturas,
 )
-from atalaya.application.emergencias.suscripciones import AtenderComando, GestionarSuscriptores
+from atalaya.application.emergencias.suscripciones import (
+    AtenderComando,
+    GestionarSuscriptores,
+    ImportarSuscriptores,
+)
 from atalaya.application.emergencias.whatsapp import (
     CerrarSesionWhatsApp,
     ConsultarWhatsApp,
@@ -161,6 +165,9 @@ class ContenedorEmergencias:
 
     def gestionar_suscriptores(self) -> GestionarSuscriptores:
         return GestionarSuscriptores(self.suscriptores(), self.nodos())
+
+    def importar_suscriptores(self) -> ImportarSuscriptores:
+        return ImportarSuscriptores(self.suscriptores(), self.nodos())
 
     def crear_evento_prueba(self) -> CrearEventoPrueba:
         return CrearEventoPrueba(self.eventos(), self.nodos())

@@ -108,6 +108,9 @@ class RepoSuscriptoresMemoria:
     def activos(self, zona: str, rol: Rol) -> Sequence[Suscriptor]:
         return [s for s in self.suscriptores if s.zona == zona and s.rol is rol and s.activo]
 
+    def activos_de_todas_las_zonas(self, rol: Rol) -> Sequence[Suscriptor]:
+        return [s for s in self.suscriptores if s.rol is rol and s.activo]
+
     def listar(self, limite: int) -> Sequence[Suscriptor]:
         return list(reversed(self.suscriptores))[:limite]
 

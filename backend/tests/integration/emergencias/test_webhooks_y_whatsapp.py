@@ -8,6 +8,7 @@ from unittest.mock import patch
 import pytest
 from django.contrib.auth import get_user_model
 from django.core.cache import cache
+from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import Client
 from rest_framework_simplejwt.tokens import AccessToken
 
@@ -208,3 +209,27 @@ def test_el_staff_asigna_la_zona_de_un_nodo_sin_supabase() -> None:
     assert otro.status_code == 404
     assert admin.get("/api/v1/monitoreo/nodos").status_code == 503
     assert admin.get("/api/v1/monitoreo/configuracion").json()["zonas"] == ["Valle Hermoso"]
+
+
+def test_el_staff_importa_suscriptores_desde_un_csv() -> None:
+    contenedor_emergencias.nodos().asegurar("Node1")
+    admin, ana = sesion("staff", staff=True), sesion("ana")
+    admin.put(
+        "/api/v1/emergencias/nodos/Node1", {"zona": "Aloag"}, content_type="application/json"
+    )
+    url = "/api/v1/emergencias/suscriptores/importar"
+    contenido = "telefono;zona;nombre;rol\n0991112222;;Ana;autoridad\n0991113333;Quito;Luis;\n"
+    archivo = SimpleUploadedFile("contactos.csv", contenido.encode("latin-1"), "text/csv")
+    assert ana.post(url, {"archivo": archivo}).status_code == 403
+    archivo.seek(0)
+    respuesta = admin.post(url, {"archivo": archivo, "zona": "Aloag"})
+    assert respuesta.status_code == 200
+    datos = respuesta.json()
+    assert (datos["nuevos"], datos["actualizados"], datos["total_errores"]) == (1, 0, 1)
+    assert datos["errores"][0]["linea"] == 3
+    lista = admin.get("/api/v1/emergencias/suscriptores").json()["suscriptores"]
+    assert [(s["telefono"], s["zona"], s["rol"]) for s in lista] == [
+        ("593991112222", "Aloag", "autoridad")
+    ]
+    imagen = SimpleUploadedFile("foto.png", b"x", "image/png")
+    assert admin.post(url, {"archivo": imagen}).status_code == 422

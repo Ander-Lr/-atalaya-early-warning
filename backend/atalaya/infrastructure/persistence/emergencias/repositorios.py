@@ -188,6 +188,10 @@ class RepoSuscriptoresDjango:
         filas = SuscriptorModelo.objects.filter(zona=zona, rol=rol.value, activo=True)
         return [a_suscriptor(f) for f in filas.order_by("id")]
 
+    def activos_de_todas_las_zonas(self, rol: Rol) -> Sequence[Suscriptor]:
+        filas = SuscriptorModelo.objects.filter(rol=rol.value, activo=True).order_by("id")
+        return [a_suscriptor(f) for f in filas.iterator(chunk_size=500)]
+
     def listar(self, limite: int) -> Sequence[Suscriptor]:
         return [a_suscriptor(f) for f in SuscriptorModelo.objects.order_by("-id")[:limite]]
 

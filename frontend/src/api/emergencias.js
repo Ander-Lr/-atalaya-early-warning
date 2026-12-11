@@ -48,6 +48,12 @@ export const actualizarNodo = (nodoId, datos) => put(`emergencias/nodos/${encode
 export const suscriptores = () => get('emergencias/suscriptores')
 export const crearSuscriptor = datos => post('emergencias/suscriptores', datos)
 export const eliminarSuscriptor = id => del(`emergencias/suscriptores/${id}`)
+export const importarSuscriptores = (archivo, zona) => {
+  const datos = new FormData()
+  datos.append('archivo', archivo)
+  if (zona) datos.append('zona', zona)
+  return post('emergencias/suscriptores/importar', datos)
+}
 export const eventoPrueba = datos => post('emergencias/eventos-prueba', datos)
 export const reintentar = eventoId => post(`emergencias/eventos/${eventoId}/reintentar`)
 

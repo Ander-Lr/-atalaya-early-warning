@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import QRCode from 'qrcode'
 import { Link } from 'react-router-dom'
 import { sileo } from 'sileo'
@@ -34,6 +34,71 @@ function QrZona({ numero, zona }) {
 }
 
 const VACIO = { telefono: '', zona: '', rol: 'autoridad', nombre: '' }
+const EJEMPLO_CSV = 'telefono,zona,nombre,rol\n0991234567,,María Pérez,ciudadano\n0997654321,,COE cantonal,autoridad\n'
+
+// Alta masiva: telefono obligatorio; zona, nombre y rol opcionales. La zona elegida
+// aquí cubre las filas sin zona. Cada fila con error se informa con su línea.
+function ImportarCsv({ zonas, alImportar }) {
+  const [archivo, setArchivo] = useState(null)
+  const [zona, setZona] = useState('')
+  const [resultado, setResultado] = useState(null)
+  const [error, setError] = useState('')
+  const [subiendo, setSubiendo] = useState(false)
+  const [clave, setClave] = useState(0)
+
+  const plantilla = useMemo(() => URL.createObjectURL(new Blob([EJEMPLO_CSV], { type: 'text/csv' })), [])
+  useEffect(() => () => URL.revokeObjectURL(plantilla), [plantilla])
+
+  const importar = async e => {
+    e.preventDefault(); setSubiendo(true); setError(''); setResultado(null)
+    try {
+      const r = await api.importarSuscriptores(archivo, zona || zonas[0])
+      setResultado(r)
+      sileo.success({ title: 'Importación terminada', description: `${r.nuevos} nuevos · ${r.actualizados} actualizados` })
+      setArchivo(null); setClave(k => k + 1); alImportar()
+    } catch (err) { setError(err.mensajeUsuario) } finally { setSubiendo(false) }
+  }
+
+  return (
+    <Tarjeta titulo="Importar números desde CSV" className="mb-6">
+      <p className="mb-3 text-[0.8rem] text-gray-500">
+        Columnas: <code>telefono,zona,nombre,rol</code> (con o sin encabezado, separadas por coma o punto y coma).
+        Solo el teléfono es obligatorio; un número que ya existe se actualiza.{' '}
+        <a href={plantilla} download="plantilla-suscriptores.csv" className="font-semibold text-marca-enlace underline">Descargar plantilla</a>
+      </p>
+      <AlertBox>{error}</AlertBox>
+      <form onSubmit={importar} className="grid grid-cols-1 gap-3 sm:grid-cols-[1fr_220px_auto] sm:items-end">
+        <div>
+          <Etiqueta>Archivo .csv (máx. 1 MB)</Etiqueta>
+          <input key={clave} type="file" accept=".csv,text/csv" required className={claseEntrada} onChange={e => setArchivo(e.target.files?.[0] || null)} />
+        </div>
+        <div>
+          <Etiqueta>Zona para filas sin zona</Etiqueta>
+          <select className={claseEntrada} value={zona || zonas[0] || ''} onChange={e => setZona(e.target.value)}>
+            {zonas.map(z => <option key={z}>{z}</option>)}
+          </select>
+        </div>
+        <Boton type="submit" cargando={subiendo} disabled={!archivo || !zonas.length}>Importar</Boton>
+      </form>
+      {!zonas.length && <p className="mt-2 text-[0.78rem] text-gray-500">Primero asigna una zona a un nodo en «Nodos y zonas».</p>}
+      {resultado && (
+        <div className="mt-4 text-[0.82rem]">
+          <div className="flex flex-wrap gap-2">
+            <Insignia color="verde">{resultado.nuevos} nuevos</Insignia>
+            <Insignia color="azul">{resultado.actualizados} actualizados</Insignia>
+            {resultado.total_errores > 0 && <Insignia color="roja">{resultado.total_errores} con error</Insignia>}
+          </div>
+          {resultado.errores.length > 0 && (
+            <ul className="mt-2 max-h-40 list-disc overflow-auto pl-5 text-gray-600">
+              {resultado.errores.map(f => <li key={f.linea}>Línea {f.linea}: {f.motivo}</li>)}
+              {resultado.total_errores > resultado.errores.length && <li>… y {resultado.total_errores - resultado.errores.length} más.</li>}
+            </ul>
+          )}
+        </div>
+      )}
+    </Tarjeta>
+  )
+}
 
 // Cada nodo aparece solo con su primera lectura. El staff le asigna la zona, el punto
 // seguro y la ruta de evacuación: es lo que dicen las alertas de esa zona.
@@ -111,6 +176,7 @@ export default function AlertasEmergenciaPage() {
   const numero = config.datos?.numero_whatsapp
   const listaNodos = registrados.datos?.nodos || []
   const suscriptores = lista.datos?.suscriptores || []
+  const activos = suscriptores.filter(s => s.activo).length
 
   const accion = async (fn, exito) => {
     setOcupado(true); setError('')
@@ -148,6 +214,16 @@ export default function AlertasEmergenciaPage() {
         <AlertBox type="advertencia">Supabase no está configurado: sin lecturas no corre el motor de riesgo. Crea <code>backend/.env.supabase</code>.</AlertBox>
       )}
       <AlertBox>{error || lista.error}</AlertBox>
+      {lista.datos && !activos && (
+        <AlertBox type="advertencia">
+          No hay ningún número registrado: las alertas se verán en el panel, pero no saldrán por WhatsApp. Importa un CSV o registra un número.
+        </AlertBox>
+      )}
+      {lista.datos && activos > 0 && (
+        <AlertBox type="info">
+          Cada alerta sale por WhatsApp a los números de la zona del nodo. Si esa zona no tiene números, se envía a todos ({activos} activos).
+        </AlertBox>
+      )}
 
       <NodosYZonas registrados={registrados} alGuardar={() => { registrados.recargar(); config.recargar() }} />
 
@@ -229,6 +305,8 @@ export default function AlertasEmergenciaPage() {
           </form>
         </Tarjeta>
       </div>
+
+      <ImportarCsv zonas={zonas} alImportar={lista.recargar} />
 
       <ContenedorTabla titulo="Últimas alertas" className="mb-6">
         <Tabla>

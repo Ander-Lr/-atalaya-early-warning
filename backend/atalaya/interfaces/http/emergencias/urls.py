@@ -11,6 +11,7 @@ urlpatterns = [
     path("emergencias/nodos", v.NodosRegistradosVista.as_view()),
     path("emergencias/nodos/<str:nodo_id>", v.NodoVista.as_view()),
     path("emergencias/suscriptores", v.SuscriptoresVista.as_view()),
+    path("emergencias/suscriptores/importar", v.ImportarSuscriptoresVista.as_view()),
     path("emergencias/suscriptores/<int:suscriptor_id>", v.SuscriptorVista.as_view()),
     path("emergencias/eventos-prueba", v.EventoPruebaVista.as_view()),
     path("emergencias/eventos/<int:evento_id>/reintentar", v.ReintentarVista.as_view()),

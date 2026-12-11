@@ -1,5 +1,15 @@
 # Cambios de contrato de la API v1
 
+## 2026-12-11 · Emergencias: importación por CSV y alertas de respaldo
+
+**Nuevo**
+
+- `POST /api/v1/emergencias/suscriptores/importar` (staff, `multipart/form-data`): `archivo` (.csv de hasta 1 MB y 5000 filas) y `zona` opcional, que se usa en las filas sin zona. Columnas `telefono,zona,nombre,rol`, con o sin encabezado, separadas por coma o punto y coma. Un teléfono que ya existe se actualiza. Responde 200 con `nuevos`, `actualizados`, `total_errores` y `errores` (hasta 100, cada uno con `linea` y `motivo`); 422 si el archivo no es válido o no hay zonas registradas.
+
+**Cambia**
+
+- Una alerta cuyo nodo no tiene zona, o cuya zona no tiene suscriptores para esa audiencia, se envía a los suscriptores activos de todas las zonas (primero autoridades y luego ciudadanos). Antes no se enviaba. Si no hay ningún número registrado, no se envía y el trabajador lo registra.
+
 ## 2026-12-11 · Emergencias: Supabase solo aporta lecturas
 
 **Nuevo**

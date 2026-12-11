@@ -3,6 +3,10 @@
 El trabajador tareas_emergencias llama a ProcesarEventosRiesgo cada pocos
 segundos. Cada alerta se registra en_cola antes de salir: si el proceso se cae
 a mitad de camino, al volver no se repite a quien ya se le aviso.
+
+Respaldo: si el nodo no tiene zona o su zona no tiene a quien avisar, la alerta
+sale a los suscriptores activos de todas las zonas. Una alerta nunca se pierde
+en silencio; si no hay ningun numero registrado, el resultado lo dice.
 """
 
 import logging
@@ -13,7 +17,7 @@ from datetime import timedelta
 from atalaya.application.emergencias.puertos import ICanalAlertas
 from atalaya.application.shared.puertos import IGeneradorIds, IReloj
 from atalaya.domain.emergencias.plantillas import DatosZona, redactar
-from atalaya.domain.emergencias.politica import Plantilla, PoliticaAlertas
+from atalaya.domain.emergencias.politica import Plantilla, PoliticaAlertas, Rol
 from atalaya.domain.emergencias.repositorios import (
     Destino,
     EstadoAlerta,
@@ -23,11 +27,14 @@ from atalaya.domain.emergencias.repositorios import (
     IRepoSuscriptores,
 )
 from atalaya.domain.emergencias.riesgo import EventoRiesgo
-from atalaya.domain.shared.errores import DatosInvalidos, RecursoNoEncontrado, ServicioNoDisponible
+from atalaya.domain.emergencias.suscripcion import Suscriptor
+from atalaya.domain.shared.errores import RecursoNoEncontrado, ServicioNoDisponible
 from atalaya.domain.shared.identificadores import IdPublico
 
 logger = logging.getLogger(__name__)
 LOTE_EVENTOS = 50
+SIN_NUMEROS = "No hay ningún número registrado para avisar."
+RESPALDO = "La zona no tiene números: se avisó a todas las zonas."
 
 
 @dataclass(frozen=True, slots=True)
@@ -38,6 +45,7 @@ class ResultadoAlerta:
     plantilla: Plantilla | None = None
     aceptados: int = 0
     fallidos: int = 0
+    respaldo: bool = False
 
 
 class _Despachador:
@@ -60,14 +68,15 @@ class _Despachador:
         return aceptado
 
 
-def _datos_zona(nodos: IRepoNodos, evento: EventoRiesgo) -> DatosZona | None:
+def _datos_zona(nodos: IRepoNodos, evento: EventoRiesgo) -> tuple[str | None, DatosZona]:
+    """La zona registrada (o None) y los datos del texto. Sin zona, el texto
+    nombra al nodo: el mensaje igual dice donde esta el riesgo."""
     nodo = nodos.obtener(evento.nodo_id)
-    zona = evento.zona or (nodo.zona if nodo else None)
-    if not zona:
-        return None
+    zona = evento.zona or (nodo.zona if nodo else None) or None
     if nodo is None:
-        return DatosZona(zona)
-    return DatosZona(zona, nodo.nombre, nodo.punto_seguro, nodo.ruta)
+        return zona, DatosZona(zona or evento.nodo_id)
+    etiqueta = zona or nodo.nombre or evento.nodo_id
+    return zona, DatosZona(etiqueta, nodo.nombre, nodo.punto_seguro, nodo.ruta)
 
 
 class AtenderEvento:
@@ -89,23 +98,33 @@ class AtenderEvento:
         self._reloj = reloj
         self._politica = politica
 
+    def _audiencias(
+        self, zona: str | None, roles: tuple[Rol, ...]
+    ) -> tuple[list[tuple[Rol, Sequence[Suscriptor]]], bool]:
+        """Los suscriptores por rol, en orden. Si la zona no tiene a nadie para esos
+        roles, los de todas las zonas (respaldo = True)."""
+        de_la_zona = [(rol, self._suscriptores.activos(zona, rol) if zona else []) for rol in roles]
+        if any(lista for _, lista in de_la_zona):
+            return de_la_zona, False
+        return [(rol, self._suscriptores.activos_de_todas_las_zonas(rol)) for rol in roles], True
+
     def ejecutar(self, evento: EventoRiesgo) -> ResultadoAlerta:
-        datos = _datos_zona(self._nodos, evento)
-        if datos is None:
-            return ResultadoAlerta(evento.id, False, "El nodo no tiene zona registrada.")
+        zona, datos = _datos_zona(self._nodos, evento)
         plantilla = self._politica.plantilla_para(evento)
         ultima = self._alertas.ultima(datos.zona, plantilla) if plantilla else None
         decision = self._politica.decidir(evento, ultima, self._reloj.ahora())
         if not decision.enviar or decision.plantilla is None:
             return ResultadoAlerta(evento.id, False, decision.motivo)
+        audiencias, respaldo = self._audiencias(zona, decision.audiencias)
+        if not any(lista for _, lista in audiencias):
+            logger.warning("Evento %s: %s", evento.id, SIN_NUMEROS)
+            return ResultadoAlerta(evento.id, False, SIN_NUMEROS, decision.plantilla)
         texto = redactar(decision.plantilla, evento, datos)
         aceptados = fallidos = 0
         # Mismo evento, dos envios: primero autoridades y despues ciudadanos.
-        for rol in decision.audiencias:
+        for _, lista in audiencias:
             destinos = [
-                Destino(s.id, s.telefono, self._ids.nuevo())
-                for s in self._suscriptores.activos(datos.zona, rol)
-                if s.id is not None
+                Destino(s.id, s.telefono, self._ids.nuevo()) for s in lista if s.id is not None
             ]
             if not destinos:
                 continue
@@ -116,14 +135,21 @@ class AtenderEvento:
                 else:
                     fallidos += 1
         logger.info(
-            "Evento %s: plantilla %s, %s aceptados, %s fallidos.",
+            "Evento %s: plantilla %s, %s aceptados, %s fallidos%s.",
             evento.id,
             decision.plantilla.value,
             aceptados,
             fallidos,
+            " (respaldo a todas las zonas)" if respaldo else "",
         )
         return ResultadoAlerta(
-            evento.id, True, decision.motivo, decision.plantilla, aceptados, fallidos
+            evento.id,
+            True,
+            RESPALDO if respaldo else decision.motivo,
+            decision.plantilla,
+            aceptados,
+            fallidos,
+            respaldo,
         )
 
 
@@ -177,9 +203,7 @@ class ReintentarAlertas:
         evento = self._eventos.obtener(evento_id)
         if evento is None:
             raise RecursoNoEncontrado("El evento no existe.")
-        datos = _datos_zona(self._nodos, evento)
-        if datos is None:
-            raise DatosInvalidos("El nodo del evento no tiene zona.", "evento_id")
+        _, datos = _datos_zona(self._nodos, evento)
         aceptados = 0
         for fallida in self._alertas.fallidas(evento_id):
             self._alertas.marcar(fallida.envio_id, EstadoAlerta.EN_COLA)

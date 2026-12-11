@@ -5,6 +5,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 
 from atalaya.application.emergencias.alertas import (
+    SIN_NUMEROS,
     AtenderEvento,
     ProcesarEventosRiesgo,
     RegistrarEstadoAlerta,
@@ -23,8 +24,9 @@ from atalaya.application.emergencias.suscripciones import (
     AtenderComando,
     DatosSuscriptor,
     GestionarSuscriptores,
+    ImportarSuscriptores,
 )
-from atalaya.domain.emergencias.nodos import EstadoNodo, Rango
+from atalaya.domain.emergencias.nodos import DatosNodo, EstadoNodo, Rango
 from atalaya.domain.emergencias.politica import Plantilla, PoliticaAlertas, Rol
 from atalaya.domain.emergencias.repositorios import (
     EstadoAlerta,
@@ -144,13 +146,40 @@ def test_la_zona_sale_del_nodo_si_el_evento_no_la_trae() -> None:
     assert e.atender().ejecutar(evento(1, 1, 0, zona=None)).aceptados == 2
 
 
-def test_un_nodo_desconocido_sin_zona_no_avisa() -> None:
+def test_un_nodo_sin_zona_avisa_a_todas_las_zonas() -> None:
     e = Escenario()
     desconocido = EventoRiesgo(
         1, AHORA, "nodo9", None, Nivel.PELIGRO, Nivel.NORMAL, TipoEvento.INUNDACION
     )
-    assert not e.atender().ejecutar(desconocido).enviado
-    assert e.canal.enviados == []
+    resultado = e.atender().ejecutar(desconocido)
+    assert resultado.enviado and resultado.respaldo
+    # Primero autoridades y luego ciudadanos, de cualquier zona.
+    assert e.canal.telefonos() == [AUTORIDAD, VECINO, OTRA_ZONA]
+    assert "nodo9" in e.canal.enviados[0][2]
+
+
+def test_una_zona_sin_numeros_avisa_a_todas_las_zonas() -> None:
+    e = Escenario()
+    e.nodos.actualizar("nodo1", DatosNodo("Aloag", "Talud 1"))
+    resultado = e.atender().ejecutar(evento(1, 2, 0, zona=None))
+    assert resultado.respaldo and resultado.aceptados == 3
+    assert "Aloag" in e.canal.enviados[0][2]
+
+
+def test_una_zona_con_numeros_no_usa_el_respaldo() -> None:
+    e = Escenario()
+    resultado = e.atender().ejecutar(evento(1, 2, 0))
+    assert not resultado.respaldo
+    assert OTRA_ZONA not in e.canal.telefonos()
+
+
+def test_sin_ningun_numero_registrado_no_envia_y_lo_informa() -> None:
+    e = Escenario()
+    e.suscriptores = RepoSuscriptoresMemoria()
+    resultado = e.atender().ejecutar(evento(1, 2, 0))
+    assert not resultado.enviado
+    assert resultado.motivo == SIN_NUMEROS
+    assert e.canal.enviados == [] and e.alertas.estados() == []
 
 
 def test_nodo_offline_solo_llega_a_autoridades() -> None:
@@ -313,3 +342,47 @@ def test_consultas_del_dashboard() -> None:
     assert consultas.limites == [100]
     with pytest.raises(DatosInvalidos):
         ConsultarLecturas(consultas, e.reloj).ejecutar("  ", Rango.UNA_HORA)
+
+
+def test_importar_csv_con_encabezado_punto_y_coma_y_zona_por_defecto() -> None:
+    e = Escenario()
+    texto = (
+        "Teléfono;Zona;Nombre;Rol\n"
+        "0991112222;valle hermoso;Ana;autoridad\n"
+        "+593 99 111 3333;;Luis;\n"
+        "\n"
+        f"{VECINO};Valle Hermoso;Vecino ascendido;autoridad\n"
+    )
+    resultado = ImportarSuscriptores(e.suscriptores, e.nodos).ejecutar(texto, ZONA)
+    assert (resultado.nuevos, resultado.actualizados, resultado.total_errores) == (2, 1, 0)
+    ana = e.suscriptores.por_telefono("593991112222")
+    assert ana is not None and ana.rol is Rol.AUTORIDAD and ana.zona == ZONA
+    luis = e.suscriptores.por_telefono("593991113333")
+    assert luis is not None and luis.zona == ZONA and luis.rol is Rol.CIUDADANO
+    vecino = e.suscriptores.por_telefono(VECINO)
+    assert vecino is not None and vecino.rol is Rol.AUTORIDAD
+
+
+def test_importar_csv_sin_encabezado_informa_cada_fila_con_error() -> None:
+    e = Escenario()
+    texto = (
+        "0991114444,Valle Hermoso,Rosa\n"
+        "12345,Valle Hermoso\n"
+        "0991115555,Quito\n"
+        "0991116666,Valle Hermoso,,alcalde\n"
+        "0991114444,Valle Hermoso,Rosa otra vez\n"
+        ",Valle Hermoso\n"
+    )
+    resultado = ImportarSuscriptores(e.suscriptores, e.nodos).ejecutar(texto)
+    assert resultado.nuevos == 1
+    assert [x.linea for x in resultado.errores] == [2, 3, 4, 5, 6]
+    assert "repetido" in resultado.errores[3].motivo
+
+
+def test_importar_csv_vacio_o_sin_zonas_es_un_error() -> None:
+    e = Escenario()
+    with pytest.raises(DatosInvalidos):
+        ImportarSuscriptores(e.suscriptores, e.nodos).ejecutar("  \n")
+    sin_zonas = ImportarSuscriptores(e.suscriptores, RepoNodosMemoria())
+    with pytest.raises(DatosInvalidos):
+        sin_zonas.ejecutar("0991117777,Valle Hermoso")

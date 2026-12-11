@@ -92,6 +92,18 @@ def test_un_numero_es_un_solo_suscriptor_y_la_baja_lo_desactiva(reloj: RelojFijo
     assert repo.guardar(Suscriptor(None, "593991112222", ZONA)).activo is True
 
 
+def test_el_respaldo_lee_los_activos_de_todas_las_zonas(reloj: RelojFijo) -> None:
+    repo = RepoSuscriptoresDjango(reloj)
+    repo.guardar(Suscriptor(None, "593991110001", ZONA))
+    repo.guardar(Suscriptor(None, "593991110002", "San Gabriel"))
+    repo.guardar(Suscriptor(None, "593991110003", "San Gabriel", Rol.AUTORIDAD))
+    repo.guardar(Suscriptor(None, "593991110004", ZONA))
+    repo.dar_de_baja("593991110004")
+    ciudadanos = repo.activos_de_todas_las_zonas(Rol.CIUDADANO)
+    assert [s.telefono for s in ciudadanos] == ["593991110001", "593991110002"]
+    assert len(repo.activos_de_todas_las_zonas(Rol.AUTORIDAD)) == 1
+
+
 def test_las_alertas_no_se_repiten_y_su_estado_solo_avanza(
     reloj: RelojFijo, nodo: NodoMonitoreado
 ) -> None:
