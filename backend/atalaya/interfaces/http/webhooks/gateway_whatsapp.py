@@ -32,10 +32,8 @@ logger = logging.getLogger(__name__)
 
 
 def _emergencias(accion: Callable[[], int | None]) -> int:
-    """Si Supabase falla, el webhook igual responde bien: el gateway no debe
+    """Si emergencias falla, el webhook igual responde bien: el gateway no debe
     reintentar por eso."""
-    if not emergencias.configurado:
-        return 0
     try:
         return int(accion() or 0)
     except ErrorDominio as error:

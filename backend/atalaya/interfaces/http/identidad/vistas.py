@@ -136,9 +136,7 @@ class GoogleCallbackVista(VistaPublica):
             consulta = request.META.get("QUERY_STRING", "")
             return HttpResponseRedirect(f"{web}/auth/google/callback?{consulta}")
         datos = validar(s.GoogleCallback, request.query_params)
-        return respuesta_paso(
-            identidad.completar_google().ejecutar(datos["state"], datos["code"])
-        )
+        return respuesta_paso(identidad.completar_google().ejecutar(datos["state"], datos["code"]))
 
 
 class RecuperarVista(VistaPublica):

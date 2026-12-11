@@ -427,9 +427,16 @@ app.get('/api/status', (req, res) => {
     res.json({ ready: isReady });
 });
 
+// Numero vinculado, solo los digitos: el id llega como 593991234567:12@s.whatsapp.net.
+function numeroVinculado() {
+    const id = isReady && sock && sock.user ? sock.user.id : '';
+    return id ? id.split(/[:@]/)[0] : null;
+}
+
 app.get('/api/qr', (req, res) => {
     res.json({
         ready: isReady,
+        number: numeroVinculado(),
         has_qr: currentQR !== null,
         qr: currentQR,
         has_pairing: pairingCode !== null,

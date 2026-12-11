@@ -14,7 +14,7 @@ from rest_framework.response import Response
 
 from atalaya.application.emergencias.monitoreo import DatosEventoPrueba
 from atalaya.application.emergencias.suscripciones import DatosSuscriptor
-from atalaya.domain.emergencias.nodos import Rango
+from atalaya.domain.emergencias.nodos import DatosNodo, EstadoNodo, Rango
 from atalaya.domain.emergencias.riesgo import EventoRiesgo
 from atalaya.domain.emergencias.suscripcion import Suscriptor
 from atalaya.infrastructure.composition.emergencias import contenedor_emergencias as emergencias
@@ -34,6 +34,17 @@ class NuevoSuscriptor(serializers.Serializer):
     zona = serializers.CharField(max_length=80)
     rol = serializers.ChoiceField(choices=["ciudadano", "autoridad"], default="ciudadano")
     nombre = serializers.CharField(max_length=80, required=False, allow_blank=True, default="")
+
+
+class Nodo(serializers.Serializer):
+    zona = serializers.CharField(max_length=80)
+    nombre = serializers.CharField(max_length=80, required=False, allow_blank=True, default="")
+    punto_seguro = serializers.CharField(
+        max_length=160, required=False, allow_blank=True, default=""
+    )
+    ruta = serializers.CharField(max_length=160, required=False, allow_blank=True, default="")
+    lat = serializers.FloatField(required=False, allow_null=True, default=None)
+    lon = serializers.FloatField(required=False, allow_null=True, default=None)
 
 
 class EventoPrueba(serializers.Serializer):
@@ -62,6 +73,20 @@ def _evento(e: EventoRiesgo) -> dict[str, Any]:
     }
 
 
+def _nodo(n: EstadoNodo) -> dict[str, Any]:
+    return {
+        "nodo_id": n.nodo_id,
+        "nombre": n.nombre,
+        "zona": n.zona,
+        "tipo": n.tipo,
+        "lat": n.lat,
+        "lon": n.lon,
+        "punto_seguro": n.punto_seguro,
+        "ruta": n.ruta,
+        "nivel": int(n.nivel),
+    }
+
+
 def _suscriptor(s: Suscriptor) -> dict[str, Any]:
     return {
         "id": s.id,
@@ -82,12 +107,12 @@ class ConfiguracionVista(VistaApi):
 
     def get(self, request: Request) -> Response:
         cuenta_actual(request)
-        zonas = emergencias.listar_zonas().ejecutar() if emergencias.configurado else []
+        zonas = emergencias.listar_zonas().ejecutar()
         return Response(
             {
                 "supabase": emergencias.configurado,
                 "zonas": zonas,
-                "numero_whatsapp": emergencias.numero_whatsapp or None,
+                "numero_whatsapp": emergencias.numero_de_inscripcion().ejecutar(),
             }
         )
 
@@ -176,6 +201,25 @@ class AlertasVista(VistaApi):
                 ]
             }
         )
+
+
+class NodosRegistradosVista(VistaStaff):
+    """Nodos de la red, aunque Supabase no este configurado."""
+
+    def get(self, request: Request) -> Response:
+        cuenta_actual(request)
+        return Response({"nodos": [_nodo(n) for n in emergencias.gestionar_nodos().listar()]})
+
+
+class NodoVista(VistaStaff):
+    def put(self, request: Request, nodo_id: str) -> Response:
+        cuenta_actual(request)
+        d = validar(Nodo, request.data)
+        nodo = emergencias.gestionar_nodos().actualizar(
+            nodo_id,
+            DatosNodo(d["zona"], d["nombre"], d["punto_seguro"], d["ruta"], d["lat"], d["lon"]),
+        )
+        return Response(_nodo(nodo))
 
 
 class SuscriptoresVista(VistaStaff):

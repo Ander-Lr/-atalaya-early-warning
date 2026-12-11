@@ -5,7 +5,8 @@ from dataclasses import replace
 from datetime import datetime
 
 from atalaya.application.emergencias.puertos import PuntoLectura, ResumenAlerta
-from atalaya.domain.emergencias.nodos import EstadoNodo
+from atalaya.domain.emergencias.motor import Lectura
+from atalaya.domain.emergencias.nodos import DatosNodo, EstadoNodo
 from atalaya.domain.emergencias.politica import Plantilla, Rol
 from atalaya.domain.emergencias.repositorios import (
     AlertaPorReintentar,
@@ -55,6 +56,12 @@ class RepoEventosMemoria:
         )
         return nuevo_id
 
+    def ultimo(self, nodo_id: str) -> EventoRiesgo | None:
+        propios = [
+            e for e in self.eventos if e.nodo_id == nodo_id and e.tipo.value != "nodo_offline"
+        ]
+        return max(propios, key=lambda e: e.id) if propios else None
+
 
 class RepoNodosMemoria:
     def __init__(self, nodos: Sequence[EstadoNodo] = ()) -> None:
@@ -63,8 +70,33 @@ class RepoNodosMemoria:
     def estados(self) -> Sequence[EstadoNodo]:
         return list(self.nodos)
 
+    def registrados(self) -> Sequence[EstadoNodo]:
+        return [replace(n, ultima_lectura=None) for n in self.nodos]
+
     def obtener(self, nodo_id: str) -> EstadoNodo | None:
         return next((n for n in self.nodos if n.nodo_id == nodo_id), None)
+
+    def actualizar(self, nodo_id: str, datos: DatosNodo) -> EstadoNodo | None:
+        actual = self.obtener(nodo_id)
+        if actual is None:
+            return None
+        nuevo = replace(
+            actual,
+            zona=datos.zona,
+            nombre=datos.nombre,
+            punto_seguro=datos.punto_seguro,
+            ruta=datos.ruta,
+            lat=datos.lat,
+            lon=datos.lon,
+        )
+        self.nodos[self.nodos.index(actual)] = nuevo
+        return nuevo
+
+    def asegurar(self, nodo_id: str) -> bool:
+        if self.obtener(nodo_id) is not None:
+            return False
+        self.nodos.append(EstadoNodo(nodo_id, ""))
+        return True
 
 
 class RepoSuscriptoresMemoria:
@@ -197,6 +229,25 @@ class CanalAlertasMemoria:
 
     def telefonos(self) -> list[str]:
         return [t for _, t, _ in self.enviados]
+
+
+class FuenteLecturasMemoria:
+    def __init__(self, lecturas: Sequence[Lectura] = ()) -> None:
+        self.lecturas = list(lecturas)
+
+    def nuevas(self, despues_de: int | None, desde: datetime, limite: int) -> Sequence[Lectura]:
+        if despues_de is None:
+            elegidas = [lectura for lectura in self.lecturas if lectura.creado >= desde]
+        else:
+            elegidas = [lectura for lectura in self.lecturas if lectura.id > despues_de]
+        return sorted(elegidas, key=lambda lectura: lectura.id)[:limite]
+
+    def ultima(self, nodo_id: str) -> datetime | None:
+        fechas = [lectura.creado for lectura in self.lecturas if lectura.nodo_id == nodo_id]
+        return max(fechas) if fechas else None
+
+    def serie(self, nodo_id: str, desde: datetime, cubeta_segundos: int) -> Sequence[PuntoLectura]:
+        return [PuntoLectura(desde, rot_x=1.0)]
 
 
 class ConsultasMonitoreoMemoria:

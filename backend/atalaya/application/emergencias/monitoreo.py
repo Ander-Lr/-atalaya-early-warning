@@ -10,7 +10,7 @@ from atalaya.application.emergencias.puertos import (
     ResumenAlerta,
 )
 from atalaya.application.shared.puertos import IReloj
-from atalaya.domain.emergencias.nodos import EstadoNodo, Rango
+from atalaya.domain.emergencias.nodos import DatosNodo, EstadoNodo, Rango
 from atalaya.domain.emergencias.repositorios import IRepoEventos, IRepoNodos
 from atalaya.domain.emergencias.riesgo import (
     EventoRiesgo,
@@ -85,12 +85,36 @@ class ResumirAlertas:
         return self._consultas.resumen_alertas(max(1, min(limite, MAX_EVENTOS)))
 
 
+class GestionarNodos:
+    """El staff ve los nodos registrados y completa su zona, punto seguro y ruta."""
+
+    def __init__(self, nodos: IRepoNodos) -> None:
+        self._nodos = nodos
+
+    def listar(self) -> Sequence[EstadoNodo]:
+        return self._nodos.registrados()
+
+    def actualizar(self, nodo_id: str, datos: DatosNodo) -> EstadoNodo:
+        limpio = DatosNodo(
+            datos.zona.strip(),
+            (datos.nombre or "").strip() or None,
+            (datos.punto_seguro or "").strip() or None,
+            (datos.ruta or "").strip() or None,
+            datos.lat,
+            datos.lon,
+        )
+        nodo = self._nodos.actualizar(_nodo_id(nodo_id), limpio)
+        if nodo is None:
+            raise RecursoNoEncontrado("El nodo no está registrado.")
+        return nodo
+
+
 class ListarZonas:
     def __init__(self, nodos: IRepoNodos) -> None:
         self._nodos = nodos
 
     def ejecutar(self) -> list[str]:
-        return sorted({n.zona for n in self._nodos.estados() if n.zona})
+        return sorted({n.zona for n in self._nodos.registrados() if n.zona})
 
 
 @dataclass(frozen=True, slots=True)
@@ -111,7 +135,7 @@ class CrearEventoPrueba:
     def ejecutar(self, datos: DatosEventoPrueba) -> int:
         nodo = self._nodos.obtener(_nodo_id(datos.nodo_id))
         if nodo is None:
-            raise RecursoNoEncontrado("El nodo no está registrado en la tabla nodos.")
+            raise RecursoNoEncontrado("El nodo no está registrado.")
         nivel = Nivel.desde(datos.nivel)
         return self._eventos.registrar(
             NuevoEvento(

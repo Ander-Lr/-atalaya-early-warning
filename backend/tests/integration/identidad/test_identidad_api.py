@@ -348,9 +348,11 @@ def test_un_desafio_de_totp_no_sirve_para_enrolar(client: Client) -> None:
 
 
 def token_recuperacion() -> str:
-    url = EmailTask.objects.filter(task_type=EmailTask.TYPE_PASSWORD_RECOVERY).latest(
-        "created_at"
-    ).payload["resetUrl"]
+    url = (
+        EmailTask.objects.filter(task_type=EmailTask.TYPE_PASSWORD_RECOVERY)
+        .latest("created_at")
+        .payload["resetUrl"]
+    )
     return parse_qs(urlparse(url).query)["token"][0]
 
 
@@ -486,9 +488,7 @@ def test_si_google_falla_responde_503(client: Client) -> None:
     estado = parse_qs(urlparse(url).query)["state"][0]
     ruta = "atalaya.infrastructure.adapters.google.oauth.requests.post"
     with patch(ruta, side_effect=biblioteca.ConnectionError):
-        respuesta = client.get(
-            "/api/v1/auth/google/callback", {"state": estado, "code": "x"}
-        )
+        respuesta = client.get("/api/v1/auth/google/callback", {"state": estado, "code": "x"})
     es_problema(respuesta, 503, "servicio_no_disponible")
 
 

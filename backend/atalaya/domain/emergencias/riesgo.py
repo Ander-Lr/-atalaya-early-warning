@@ -1,7 +1,8 @@
-"""Eventos de riesgo que publica el motor de Carlos en Supabase (tabla eventos_riesgo).
+"""Eventos de riesgo: cada cambio de nivel de un nodo.
 
-Atalaya no decide el nivel: lo recibe. Aqui solo se modela lo que llega y se
-valida que tenga sentido antes de avisar a nadie.
+Los registra el motor de riesgo (domain/emergencias/motor.py) a partir de las
+lecturas y del diagnostico de la IA del nodo, el monitor de nodos (nodo_offline)
+y el staff (eventos de prueba).
 """
 
 from dataclasses import dataclass
@@ -68,7 +69,7 @@ class EventoRiesgo:
 
 @dataclass(frozen=True, slots=True)
 class NuevoEvento:
-    """Lo que Atalaya puede escribir en eventos_riesgo: nodo_offline y pruebas."""
+    """Un cambio de nivel por registrar."""
 
     nodo_id: str
     zona: str | None

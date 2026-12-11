@@ -2,6 +2,8 @@
 
 **EcoHack ESPE 2026 · complementa los archivos 01 a 05 (no los reemplaza)**
 
+> **Actualización (diciembre de 2026): cambió la frontera con Supabase.** El proyecto real solo tiene `lecturas_sensores`, que escribe el programa de IA del nodo (MQTT → `modelo_riesgo_rf` → Supabase, con `nivel_riesgo_ia`, `confianza_ia` y `diagnostico_ia`). Ya no existen `nodos`, `eventos_riesgo` ni las vistas, y no hay SQL que ejecutar allí. Atalaya guarda nodos, eventos, suscriptores y alertas en su propio PostgreSQL (`infrastructure/persistence/emergencias`), y `emergencias-worker` corre el motor de riesgo (`domain/emergencias/motor.py`): reglas de umbral + diagnóstico de IA con confianza ≥ 60 %, 2 lecturas para subir y 5 para bajar. Las secciones de abajo que hablan de `eventos_riesgo`, `emergencias.sql` o `v_estado_nodos` quedan como historia del diseño.
+
 Este documento adapta los requerimientos de los archivos 01 a 05 a la tecnología que ya tiene Atalaya. Cuando el contexto proponía otra herramienta (Chart.js, Leaflet, supabase-js, Realtime), se eligió la equivalente que Atalaya ya usa, siempre que no se pierda el requerimiento. Cada ajuste está justificado en la sección 2.
 
 ---

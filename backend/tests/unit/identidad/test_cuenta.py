@@ -141,9 +141,7 @@ def test_desactivar_exige_que_este_activo() -> None:
 
 
 def test_el_desafio_guarda_hash_y_es_de_un_solo_uso() -> None:
-    desafio = Desafio(
-        IDS.nuevo(), Proposito.TOTP, hash_token("t"), AHORA + timedelta(minutes=1)
-    )
+    desafio = Desafio(IDS.nuevo(), Proposito.TOTP, hash_token("t"), AHORA + timedelta(minutes=1))
     assert desafio.hash_token != "t"
     desafio.consumir(AHORA)
     with pytest.raises(NoAutenticado):

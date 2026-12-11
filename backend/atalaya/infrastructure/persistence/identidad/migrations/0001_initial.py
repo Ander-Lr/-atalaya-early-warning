@@ -6,7 +6,6 @@ import django.db.models.deletion
 
 
 class Migration(migrations.Migration):
-
     initial = True
 
     dependencies = [
@@ -15,31 +14,52 @@ class Migration(migrations.Migration):
 
     operations = [
         migrations.CreateModel(
-            name='CuentaIdentidad',
+            name="CuentaIdentidad",
             fields=[
-                ('id', models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name='ID')),
-                ('public_id', models.UUIDField(unique=True)),
-                ('ultimo_paso_totp', models.BigIntegerField(blank=True, null=True)),
-                ('fallos_totp', models.PositiveSmallIntegerField(default=0)),
-                ('bloqueada_hasta', models.DateTimeField(blank=True, null=True)),
-                ('usuario', models.OneToOneField(on_delete=django.db.models.deletion.CASCADE, related_name='cuenta_identidad', to=settings.AUTH_USER_MODEL)),
+                (
+                    "id",
+                    models.BigAutoField(
+                        auto_created=True, primary_key=True, serialize=False, verbose_name="ID"
+                    ),
+                ),
+                ("public_id", models.UUIDField(unique=True)),
+                ("ultimo_paso_totp", models.BigIntegerField(blank=True, null=True)),
+                ("fallos_totp", models.PositiveSmallIntegerField(default=0)),
+                ("bloqueada_hasta", models.DateTimeField(blank=True, null=True)),
+                (
+                    "usuario",
+                    models.OneToOneField(
+                        on_delete=django.db.models.deletion.CASCADE,
+                        related_name="cuenta_identidad",
+                        to=settings.AUTH_USER_MODEL,
+                    ),
+                ),
             ],
             options={
-                'db_table': 'identidad_cuenta',
+                "db_table": "identidad_cuenta",
             },
         ),
         migrations.CreateModel(
-            name='DesafioIdentidad',
+            name="DesafioIdentidad",
             fields=[
-                ('id', models.UUIDField(primary_key=True, serialize=False)),
-                ('proposito', models.CharField(max_length=20)),
-                ('hash_token', models.CharField(max_length=64, unique=True)),
-                ('expira_en', models.DateTimeField()),
-                ('usado_en', models.DateTimeField(blank=True, null=True)),
-                ('cuenta', models.ForeignKey(blank=True, null=True, on_delete=django.db.models.deletion.CASCADE, related_name='desafios', to='identidad.cuentaidentidad')),
+                ("id", models.UUIDField(primary_key=True, serialize=False)),
+                ("proposito", models.CharField(max_length=20)),
+                ("hash_token", models.CharField(max_length=64, unique=True)),
+                ("expira_en", models.DateTimeField()),
+                ("usado_en", models.DateTimeField(blank=True, null=True)),
+                (
+                    "cuenta",
+                    models.ForeignKey(
+                        blank=True,
+                        null=True,
+                        on_delete=django.db.models.deletion.CASCADE,
+                        related_name="desafios",
+                        to="identidad.cuentaidentidad",
+                    ),
+                ),
             ],
             options={
-                'db_table': 'identidad_desafio',
+                "db_table": "identidad_desafio",
             },
         ),
     ]

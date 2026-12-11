@@ -1,7 +1,7 @@
 {
   "info": {
     "name": "02 IA, notificaciones y alertas",
-    "description": "Asistente, cola de correos, monitoreo IoT, alertas de emergencia, WhatsApp de la plataforma y webhooks firmados. Crea sus cuentas y usa la cuenta staff del perfil ci. Corre una vez por arranque del perfil. Sin backend/.env.supabase, el monitoreo responde 503 en problem+json.",
+    "description": "Asistente, cola de correos, monitoreo IoT, alertas de emergencia, WhatsApp de la plataforma y webhooks firmados. Crea sus cuentas y usa la cuenta staff del perfil ci. Corre una vez por arranque del perfil. Sin backend/.env.supabase, solo el estado en vivo de los nodos y sus lecturas responden 503 en problem+json: eventos, alertas, nodos registrados y suscriptores viven en la base de Atalaya.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "item": [
@@ -1430,10 +1430,9 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "// Sin backend/.env.supabase el modulo responde 503 en problem+json; con Supabase, 200.",
-                  "const listo = pm.environment.get('supabaseListo') === 'si';",
-                  "pm.test('Responde segun Supabase', () => pm.response.to.have.status(listo ? 200 : 503));",
-                  "if (!listo) pm.test('Explica que no esta configurado', () => pm.expect(pm.response.json().detail).to.include('Supabase'));"
+                  "// Vive en la base de Atalaya: responde aunque Supabase no este configurado.",
+                  "pm.test('Responde 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Trae la lista', () => pm.expect(pm.response.json().eventos).to.be.an('array'));"
                 ]
               }
             }
@@ -1474,10 +1473,9 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "// Sin backend/.env.supabase el modulo responde 503 en problem+json; con Supabase, 200.",
-                  "const listo = pm.environment.get('supabaseListo') === 'si';",
-                  "pm.test('Responde segun Supabase', () => pm.response.to.have.status(listo ? 200 : 503));",
-                  "if (!listo) pm.test('Explica que no esta configurado', () => pm.expect(pm.response.json().detail).to.include('Supabase'));"
+                  "// Vive en la base de Atalaya: responde aunque Supabase no este configurado.",
+                  "pm.test('Responde 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Trae la lista', () => pm.expect(pm.response.json().alertas).to.be.an('array'));"
                 ]
               }
             }
@@ -1671,10 +1669,180 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "// Sin backend/.env.supabase el modulo responde 503 en problem+json; con Supabase, 200.",
-                  "const listo = pm.environment.get('supabaseListo') === 'si';",
-                  "pm.test('Responde segun Supabase', () => pm.response.to.have.status(listo ? 200 : 503));",
-                  "if (!listo) pm.test('Explica que no esta configurado', () => pm.expect(pm.response.json().detail).to.include('Supabase'));"
+                  "// Vive en la base de Atalaya: responde aunque Supabase no este configurado.",
+                  "pm.test('Responde 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Trae la lista', () => pm.expect(pm.response.json().suscriptores).to.be.an('array'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Listar nodos registrados",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{acceso}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/emergencias/nodos",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "emergencias",
+                "nodos"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Vive en la base de Atalaya: responde aunque Supabase no este configurado.",
+                  "pm.test('Responde 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Trae los nodos', () => pm.expect(pm.response.json().nodos).to.be.an('array'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Usuario normal no edita nodos",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{accesoUsuario}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/emergencias/nodos/NodoX",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "emergencias",
+                "nodos",
+                "NodoX"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\"zona\": \"Valle Hermoso\"}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 403', () => pm.response.to.have.status(403));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Nodo sin zona es rechazado",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{acceso}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/emergencias/nodos/NodoX",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "emergencias",
+                "nodos",
+                "NodoX"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\"zona\": \"\"}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 422', () => pm.response.to.have.status(422));",
+                  "pm.test('Es problem+json', () => pm.expect(pm.response.headers.get('Content-Type')).to.include('application/problem+json'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Nodo no registrado responde 404",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{acceso}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/emergencias/nodos/NodoQueNoExiste",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "emergencias",
+                "nodos",
+                "NodoQueNoExiste"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\"zona\": \"Valle Hermoso\", \"punto_seguro\": \"la escuela\"}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 404', () => pm.response.to.have.status(404));",
+                  "pm.test('Es problem+json', () => pm.expect(pm.response.headers.get('Content-Type')).to.include('application/problem+json'));"
                 ]
               }
             }

@@ -175,7 +175,7 @@ export default function MonitoreoPage() {
           <TarjetaNodo key={n.nodo_id} nodo={n} activo={n.nodo_id === elegido} onElegir={() => setElegido(n.nodo_id)} />
         ))}
         {!nodos.datos && !nodos.error && !noConfigurado && [0, 1, 2].map(i => <EsqueletoTarjeta key={i} />)}
-        {!lista.length && nodos.datos && <Vacio>No hay nodos registrados en la tabla nodos.</Vacio>}
+        {!lista.length && nodos.datos && <Vacio>Todavía no llegan lecturas de ningún nodo. Cada nodo aparece solo con su primera lectura; luego asigna su zona en Alertas de emergencia &gt; Nodos y zonas.</Vacio>}
       </div>
 
       {nodoActual && (

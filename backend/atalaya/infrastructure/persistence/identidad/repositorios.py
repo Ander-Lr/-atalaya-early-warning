@@ -140,9 +140,7 @@ class RepoCuentasDjango:
 class RepoDesafiosDjango:
     def agregar(self, desafio: Desafio) -> None:
         cuenta = (
-            CuentaIdentidad.objects.get(public_id=desafio.cuenta_id)
-            if desafio.cuenta_id
-            else None
+            CuentaIdentidad.objects.get(public_id=desafio.cuenta_id) if desafio.cuenta_id else None
         )
         DesafioIdentidad.objects.create(
             id=desafio.id,

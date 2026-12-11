@@ -12,6 +12,7 @@ from django.test import Client
 from rest_framework_simplejwt.tokens import AccessToken
 
 from atalaya.infrastructure.adapters.mensajeria import whatsapp
+from atalaya.infrastructure.composition.emergencias import contenedor_emergencias
 from atalaya.infrastructure.composition.root import contenedor
 from atalaya.infrastructure.persistence.identidad.models import CuentaIdentidad
 from atalaya.interfaces.http.webhooks.firma import FirmaInvalida, firmar, verificar
@@ -109,11 +110,12 @@ def test_un_mensaje_repetido_no_se_atiende_dos_veces(settings: Any) -> None:
     comando.assert_called_once_with("593991112222", "ALTA Valle Hermoso")
 
 
-def test_sin_supabase_los_avisos_se_aceptan_sin_hacer_nada() -> None:
-    with patch(COMANDO) as comando:
+def test_sin_supabase_las_suscripciones_igual_se_atienden() -> None:
+    # Los suscriptores viven en la base de Atalaya: ALTA y BAJA no necesitan Supabase.
+    with patch(COMANDO, return_value=True) as comando:
         respuesta = aviso("mensajes", {"id": "wa.2", "telefono": "593991112222", "texto": "BAJA"})
-    assert respuesta.json() == {"repetido": False, "comando": False}
-    comando.assert_not_called()
+    assert respuesta.json() == {"repetido": False, "comando": True}
+    comando.assert_called_once()
     assert aviso("acuses", {"id_externo": "x", "estado": "leido"}).json() == {"actualizados": 0}
     resultado = {"telefono": "1", "estado": "fallido", "envio_id": None}
     assert aviso("resultados", resultado).json() == {"actualizados": 0}
@@ -189,3 +191,20 @@ def test_whatsapp_contra_el_gateway(monkeypatch: pytest.MonkeyPatch, settings: A
     assert admin.post("/api/v1/whatsapp/cerrar-sesion").status_code == 200
     del gateway.respuestas["/api/qr"]
     assert admin.get("/api/v1/whatsapp/estado").status_code == 503
+
+
+def test_el_staff_asigna_la_zona_de_un_nodo_sin_supabase() -> None:
+    contenedor_emergencias.nodos().asegurar("Node1")
+    admin, ana = sesion("staff", staff=True), sesion("ana")
+    url = "/api/v1/emergencias/nodos/Node1"
+    datos = {"zona": " Valle Hermoso ", "punto_seguro": "la escuela", "ruta": "la vía"}
+    assert ana.put(url, datos, content_type="application/json").status_code == 403
+    respuesta = admin.put(url, datos, content_type="application/json")
+    assert respuesta.status_code == 200
+    assert respuesta.json()["zona"] == "Valle Hermoso"
+    assert admin.get("/api/v1/emergencias/nodos").json()["nodos"][0]["punto_seguro"] == "la escuela"
+    assert admin.put(url, {"zona": ""}, content_type="application/json").status_code == 422
+    otro = admin.put("/api/v1/emergencias/nodos/Nadie", datos, content_type="application/json")
+    assert otro.status_code == 404
+    assert admin.get("/api/v1/monitoreo/nodos").status_code == 503
+    assert admin.get("/api/v1/monitoreo/configuracion").json()["zonas"] == ["Valle Hermoso"]

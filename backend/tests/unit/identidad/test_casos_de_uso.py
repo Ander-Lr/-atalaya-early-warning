@@ -361,9 +361,7 @@ def test_cambiar_exige_la_actual_y_cierra_las_sesiones(e: Entorno) -> None:
 
 def google(e: Entorno, verificado: bool = True) -> CompletarGoogle:
     perfil = PerfilGoogle(CORREO, "Ana Google", verificado)
-    return CompletarGoogle(
-        e.cuentas, ProveedorGoogleFalso(perfil), e.desafios, e.uow, e.ids
-    )
+    return CompletarGoogle(e.cuentas, ProveedorGoogleFalso(perfil), e.desafios, e.uow, e.ids)
 
 
 def estado_google(e: Entorno) -> str:

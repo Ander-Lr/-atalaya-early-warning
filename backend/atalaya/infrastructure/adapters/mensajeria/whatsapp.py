@@ -31,7 +31,8 @@ class ConexionWhatsApp:
         codigo = datos.get("pairing_code") or None
         # Con un codigo pedido, el QR ya no sirve: se muestra uno u otro.
         qr = None if conectado or codigo else (datos.get("qr") or None)
-        return EstadoConexion(conectado, codigo, qr)
+        numero = "".join(c for c in str(datos.get("number") or "") if c.isdigit()) or None
+        return EstadoConexion(conectado, codigo, qr, numero if conectado else None)
 
     def solicitar_vinculacion(self, telefono: str) -> str | None:
         respuesta = self._pedir("POST", "/api/request-pairing", json={"phone": telefono})

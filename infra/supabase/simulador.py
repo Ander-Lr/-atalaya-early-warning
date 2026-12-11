@@ -1,17 +1,17 @@
 #!/usr/bin/env python3
-"""Simulador de la maqueta EcoHack para probar Atalaya sin el ESP32.
+"""Simulador del nodo EcoHack para probar Atalaya sin el ESP32 ni el modelo.
 
-Hace de bridge.js (inserta en lecturas_sensores) y, salvo --sin-eventos, del motor
-de Carlos (inserta en eventos_riesgo solo cuando cambia el nivel; vuelve a 0 tras
-varias lecturas estables).
+Hace lo mismo que el programa de IA del nodo: inserta en lecturas_sensores los
+sensores, las alertas por umbral y un diagnóstico con nivel_riesgo_ia,
+confianza_ia y diagnostico_ia. El motor de riesgo de Atalaya hace el resto.
 
 Solo biblioteca estándar. Lee SUPABASE_URL y SUPABASE_SERVICE_KEY del entorno o de
-backend/.env.supabase. Úsalo con tu Supabase de prueba (infra/supabase/sandbox.sql).
+backend/.env.supabase. Úsalo con un Supabase de prueba (infra/supabase/sandbox.sql):
+en el proyecto real escribiría lecturas falsas junto a las del nodo.
 
-    python3 infra/supabase/simulador.py                  # ciclo normal → alerta → peligro → normal
+    python3 infra/supabase/simulador.py                  # ciclo normal → precaución → peligro → normal
     python3 infra/supabase/simulador.py --escenario inundacion
     python3 infra/supabase/simulador.py --escenario normal --intervalo 3
-    python3 infra/supabase/simulador.py --sin-eventos    # solo lecturas (para el dashboard)
 """
 
 from __future__ import annotations
@@ -27,7 +27,6 @@ import urllib.request
 from pathlib import Path
 
 RAIZ = Path(__file__).resolve().parents[2]
-LECTURAS_ESTABLES_PARA_NORMAL = 5
 
 # Fases de cada escenario: (segundos, rotacion, suelo, gota)
 ESCENARIOS: dict[str, list[tuple[int, float, float, float]]] = {
@@ -71,30 +70,27 @@ def insertar(url: str, clave: str, tabla: str, fila: dict[str, object]) -> None:
         print(f"[ERROR] {tabla}: {error.reason}", file=sys.stderr)
 
 
-def evaluar(rot: float, suelo: float, gota: float) -> tuple[int, str, str]:
-    if rot > 25:
-        return 2, "deslizamiento", f"inclinación {rot:.0f}° supera 25°"
-    if suelo > 80 and gota > 60:
-        return 2, "inundacion", f"suelo {suelo:.0f}% y lluvia {gota:.0f}%"
-    if rot > 12:
-        return 1, "deslizamiento", f"inclinación {rot:.0f}° supera 12°"
-    if suelo > 65:
-        return 1, "inundacion", f"suelo {suelo:.0f}% supera 65%"
-    return 0, "deslizamiento", "lecturas estables"
+# Lo que diría el modelo de IA del nodo (DIAGNOSTICOS del programa real).
+DIAGNOSTICOS = {0: "TERRENO ESTABLE", 1: "PRECAUCIÓN PREVENTIVA", 2: "PELIGRO CRÍTICO DE DESLIZAMIENTO"}
+
+
+def diagnosticar(rot: float, suelo: float, gota: float) -> int:
+    if rot > 25 or (suelo > 80 and gota > 60):
+        return 2
+    if rot > 12 or suelo > 65:
+        return 1
+    return 0
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--escenario", choices=ESCENARIOS, default="deslizamiento")
-    parser.add_argument("--nodo", default="nodo1")
-    parser.add_argument("--zona", default="Valle Hermoso")
+    parser.add_argument("--nodo", default="Node1")
     parser.add_argument("--intervalo", type=float, default=3.0, help="segundos entre lecturas")
-    parser.add_argument("--sin-eventos", action="store_true", help="no imitar el motor de Carlos")
     parser.add_argument("--una-vez", action="store_true", help="recorrer el escenario y salir")
     args = parser.parse_args()
 
     url, clave = cargar_entorno()
-    nivel, tipo_actual, estables = 0, "deslizamiento", 0
     print(f"Simulando {args.nodo} ({args.escenario}) cada {args.intervalo:g} s. Ctrl+C para salir.")
     try:
         while True:
@@ -104,6 +100,7 @@ def main() -> None:
                     r = rot + random.uniform(-1.5, 1.5)
                     s = min(100.0, max(0.0, suelo + random.uniform(-3, 3)))
                     g = min(100.0, max(0.0, gota + random.uniform(-3, 3)))
+                    nivel = diagnosticar(abs(r), s, g)
                     insertar(url, clave, "lecturas_sensores", {
                         "nodo_id": args.nodo,
                         "rot_x": round(r, 2), "rot_y": round(r * 0.4, 2), "rot_z": 0.5,
@@ -113,23 +110,11 @@ def main() -> None:
                         "humedad_aire": round(80 + random.uniform(-2, 2), 1),
                         "alerta_deslizamiento": int(abs(r) > 25),
                         "alerta_inundacion": int(s > 80 and g > 60),
+                        "nivel_riesgo_ia": nivel,
+                        "confianza_ia": round(random.uniform(72, 95), 1),
+                        "diagnostico_ia": DIAGNOSTICOS[nivel],
                     })
-                    nuevo, tipo, motivo = evaluar(abs(r), s, g)
-                    estables = estables + 1 if nuevo == 0 else 0
-                    cambia = nuevo > nivel or (nuevo < nivel and nuevo > 0)
-                    vuelve = nuevo == 0 and nivel > 0 and estables >= LECTURAS_ESTABLES_PARA_NORMAL
-                    if not args.sin_eventos and (cambia or vuelve):
-                        insertar(url, clave, "eventos_riesgo", {
-                            "nodo_id": args.nodo, "zona": args.zona,
-                            "nivel": nuevo, "nivel_anterior": nivel,
-                            "tipo": tipo if nuevo else tipo_actual,
-                            "motivo": motivo, "fuente": "reglas",
-                        })
-                        print(f"[EVENTO] nivel {nivel} → {nuevo} ({motivo})")
-                        nivel = nuevo
-                        if nuevo:
-                            tipo_actual = tipo
-                    print(f"[OK] rot {r:5.1f}° | suelo {s:3.0f}% | lluvia {g:3.0f}% | nivel {nivel}")
+                    print(f"[OK] rot {r:5.1f}° | suelo {s:3.0f}% | lluvia {g:3.0f}% | IA {DIAGNOSTICOS[nivel]}")
                     time.sleep(args.intervalo)
             if args.una_vez:
                 break

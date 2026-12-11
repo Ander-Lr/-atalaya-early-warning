@@ -22,6 +22,18 @@ def url_rest(url: str) -> str:
     return f"{base}/rest/v1"
 
 
+def _mensaje(estado: int, detalle: str) -> str:
+    """Lo que ve la persona: los errores de instalacion dicen como arreglarse."""
+    if estado == 404 and "Could not find" in detalle:
+        return (
+            "Supabase no tiene la tabla lecturas_sensores: revisa que SUPABASE_URL sea el "
+            "proyecto donde el programa de IA del nodo guarda las lecturas."
+        )
+    if estado == 401:
+        return "Supabase rechazó la clave: revisa SUPABASE_SERVICE_KEY en backend/.env.supabase."
+    return f"Supabase respondió {estado}: {detalle}"
+
+
 class ClienteSupabase:
     def __init__(self, url: str, clave: str, timeout: int = 10) -> None:
         self._base = url_rest(url)
@@ -59,7 +71,7 @@ class ClienteSupabase:
             logger.error(
                 "Supabase respondió %s en %s %s: %s", respuesta.status_code, metodo, ruta, detalle
             )
-            raise ServicioNoDisponible(f"Supabase respondió {respuesta.status_code}: {detalle}")
+            raise ServicioNoDisponible(_mensaje(respuesta.status_code, detalle))
         if not respuesta.content:
             return None
         try:

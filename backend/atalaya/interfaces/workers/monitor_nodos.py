@@ -1,8 +1,8 @@
 """Microservicio node-monitor: python -m atalaya.interfaces.workers.monitor_nodos
 
 Cada pocos segundos revisa la ultima lectura de cada nodo. Si un nodo lleva
-mas de NODO_SIN_SENAL_SEGUNDOS sin enviar, registra un evento nodo_offline en
-Supabase; el trabajador de alertas lo avisa solo a las autoridades.
+mas de NODO_SIN_SENAL_SEGUNDOS sin enviar, registra un evento nodo_offline;
+el trabajador de alertas lo avisa solo a las autoridades. Necesita Supabase.
 """
 
 import logging

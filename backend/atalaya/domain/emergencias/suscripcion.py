@@ -57,8 +57,7 @@ def buscar_zona(escrita: str, zonas: list[str]) -> str | None:
 
 
 def normalizar_telefono(texto: str) -> str:
-    """Solo digitos, con codigo de pais: 0991234567 y +593 99 123 4567 dan 593991234567.
-    """
+    """Solo digitos, con codigo de pais: 0991234567 y +593 99 123 4567 dan 593991234567."""
     digitos = "".join(c for c in texto if c.isdigit())
     if len(digitos) == 10 and digitos.startswith("09"):
         digitos = "593" + digitos[1:]

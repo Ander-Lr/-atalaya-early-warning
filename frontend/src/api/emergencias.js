@@ -1,6 +1,6 @@
-// Dashboard IoT y alertas de emergencia (EcoHack). Los datos vienen de Supabase
-// a traves de la API v1: el navegador nunca ve claves de Supabase.
-import { del, get, post } from './cliente'
+// Dashboard IoT y alertas de emergencia. Las lecturas vienen de Supabase y el resto
+// de la base de Atalaya, siempre por la API v1: el navegador nunca ve claves.
+import { del, get, post, put } from './cliente'
 
 export const NIVELES = {
   0: { label: 'Estable', color: 'verde', hex: '#10b981' },
@@ -43,6 +43,8 @@ export const eventos = (limite = 30) => get('monitoreo/eventos', { limite })
 export const alertas = (limite = 20) => get('monitoreo/alertas', { limite })
 
 // Solo staff.
+export const nodosRegistrados = () => get('emergencias/nodos')
+export const actualizarNodo = (nodoId, datos) => put(`emergencias/nodos/${encodeURIComponent(nodoId)}`, datos)
 export const suscriptores = () => get('emergencias/suscriptores')
 export const crearSuscriptor = datos => post('emergencias/suscriptores', datos)
 export const eliminarSuscriptor = id => del(`emergencias/suscriptores/${id}`)

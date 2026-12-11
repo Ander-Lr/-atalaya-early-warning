@@ -69,6 +69,7 @@ INSTALLED_APPS = [
     # Cola de correos, perfil de seguridad (MFA) y plantillas de correo.
     "email_auth",
     "atalaya.infrastructure.persistence.identidad",
+    "atalaya.infrastructure.persistence.emergencias",
 ]
 
 MIDDLEWARE = [

@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import QRCode from 'qrcode'
+import { Link } from 'react-router-dom'
 import { sileo } from 'sileo'
 import AlertBox from '../components/auth/AlertBox'
 import Boton, { BotonMini } from '../components/ui/Boton'
@@ -34,11 +35,73 @@ function QrZona({ numero, zona }) {
 
 const VACIO = { telefono: '', zona: '', rol: 'autoridad', nombre: '' }
 
+// Cada nodo aparece solo con su primera lectura. El staff le asigna la zona, el punto
+// seguro y la ruta de evacuación: es lo que dicen las alertas de esa zona.
+function NodosYZonas({ registrados, alGuardar }) {
+  const [editando, setEditando] = useState(null)
+  const [datos, setDatos] = useState({})
+  const [guardando, setGuardando] = useState(false)
+  const [error, setError] = useState('')
+  const lista = registrados.datos?.nodos || []
+  const campo = nombre => e => setDatos({ ...datos, [nombre]: e.target.value })
+
+  const editar = n => {
+    setEditando(n.nodo_id); setError('')
+    setDatos({ zona: n.zona || '', nombre: n.nombre || '', punto_seguro: n.punto_seguro || '', ruta: n.ruta || '' })
+  }
+  const guardar = async e => {
+    e.preventDefault(); setGuardando(true); setError('')
+    try {
+      await api.actualizarNodo(editando, datos)
+      sileo.success({ title: 'Nodo actualizado', description: `${editando} · ${datos.zona}` })
+      setEditando(null); alGuardar()
+    } catch (err) { setError(err.mensajeUsuario) } finally { setGuardando(false) }
+  }
+
+  return (
+    <ContenedorTabla titulo="Nodos y zonas" className="mb-6">
+      <AlertBox>{error || registrados.error}</AlertBox>
+      <Tabla>
+        <thead><tr><th>Nodo</th><th>Zona</th><th>Punto seguro</th><th>Ruta de evacuación</th><th></th></tr></thead>
+        <tbody>
+          {lista.map(n => editando === n.nodo_id ? (
+            <tr key={n.nodo_id}>
+              <td className="font-semibold">{n.nodo_id}</td>
+              <td colSpan={4}>
+                <form onSubmit={guardar} className="grid grid-cols-1 gap-2 py-1 sm:grid-cols-2">
+                  <input className={claseEntrada} required maxLength={80} placeholder="Zona (ej. Valle Hermoso)" value={datos.zona} onChange={campo('zona')} />
+                  <input className={claseEntrada} maxLength={80} placeholder="Nombre del nodo (opcional)" value={datos.nombre} onChange={campo('nombre')} />
+                  <input className={claseEntrada} maxLength={160} placeholder="Punto seguro (ej. la cancha de la escuela)" value={datos.punto_seguro} onChange={campo('punto_seguro')} />
+                  <input className={claseEntrada} maxLength={160} placeholder="Ruta (ej. la vía principal)" value={datos.ruta} onChange={campo('ruta')} />
+                  <div className="flex gap-2 sm:col-span-2">
+                    <Boton type="submit" tamano="sm" cargando={guardando}>Guardar</Boton>
+                    <Boton variante="secundario" tamano="sm" onClick={() => setEditando(null)}>Cancelar</Boton>
+                  </div>
+                </form>
+              </td>
+            </tr>
+          ) : (
+            <tr key={n.nodo_id}>
+              <td className="font-semibold">{n.nodo_id}{n.nombre && <div className="text-[0.72rem] font-normal text-gray-400">{n.nombre}</div>}</td>
+              <td>{n.zona || <Insignia color="amarilla">Sin zona</Insignia>}</td>
+              <td>{n.punto_seguro || '—'}</td>
+              <td>{n.ruta || '—'}</td>
+              <td><BotonMini onClick={() => editar(n)}>Editar</BotonMini></td>
+            </tr>
+          ))}
+        </tbody>
+      </Tabla>
+      {!registrados.datos && !registrados.error && <EsqueletoTabla columnas={5} filas={2} />}
+      {registrados.datos && !lista.length && <Vacio>Todavía no llegan lecturas de ningún nodo. Cada nodo aparece aquí con su primera lectura.</Vacio>}
+    </ContenedorTabla>
+  )
+}
+
 export default function AlertasEmergenciaPage() {
   const config = useSondeo(api.configuracion, 60000)
   const lista = useSondeo(api.suscriptores, 10000)
   const alertas = useSondeo(() => api.alertas(10), 5000)
-  const nodos = useSondeo(api.nodos, 15000)
+  const registrados = useSondeo(api.nodosRegistrados, 15000)
   const [form, setForm] = useState(VACIO)
   const [prueba, setPrueba] = useState({ nodo_id: '', nivel: 2, tipo: 'deslizamiento', motivo: '' })
   const [error, setError] = useState('')
@@ -46,7 +109,7 @@ export default function AlertasEmergenciaPage() {
 
   const zonas = config.datos?.zonas || []
   const numero = config.datos?.numero_whatsapp
-  const listaNodos = nodos.datos?.nodos || []
+  const listaNodos = registrados.datos?.nodos || []
   const suscriptores = lista.datos?.suscriptores || []
 
   const accion = async (fn, exito) => {
@@ -82,22 +145,28 @@ export default function AlertasEmergenciaPage() {
   return (
     <Pagina titulo="Alertas de emergencia" subtitulo="Suscriptores por zona, QR de inscripción y pruebas del envío por WhatsApp">
       {config.datos && !config.datos.supabase && (
-        <AlertBox type="advertencia">Supabase no está configurado: crea <code>backend/.env.supabase</code>.</AlertBox>
+        <AlertBox type="advertencia">Supabase no está configurado: sin lecturas no corre el motor de riesgo. Crea <code>backend/.env.supabase</code>.</AlertBox>
       )}
       <AlertBox>{error || lista.error}</AlertBox>
+
+      <NodosYZonas registrados={registrados} alGuardar={() => { registrados.recargar(); config.recargar() }} />
 
       <Tarjeta titulo="Inscripción por WhatsApp" className="mb-6">
         <p className="mb-4 text-[0.85rem] text-gray-500">
           El vecino escanea el QR de su zona y envía el mensaje. Atalaya lo registra y le confirma. Para salir, escribe BAJA.
         </p>
-        {!numero && (
-          <AlertBox type="info">Define EMERGENCIAS_NUMERO_WHATSAPP en backend/.env.supabase con el número vinculado (ej. 593991234567) para generar los QR.</AlertBox>
+        {!config.datos && <Cargador mensaje="Preparando los QR de cada zona..." compacto />}
+        {config.datos && !numero && (
+          <AlertBox type="info">
+            Los QR usan el número de WhatsApp de la plataforma. Vincúlalo en{' '}
+            <Link to="/whatsapp" className="font-semibold underline">Conexión WhatsApp</Link>{' '}
+            y aparecerán aquí solos.
+          </AlertBox>
         )}
-        {numero && !config.datos && <Cargador mensaje="Preparando los QR de cada zona..." compacto />}
         {numero && (
           <div className="grid grid-cols-[repeat(auto-fill,minmax(220px,1fr))] gap-4">
             {zonas.map(z => <QrZona key={z} numero={numero} zona={z} />)}
-            {!zonas.length && <Vacio>No hay zonas: registra los nodos en Supabase.</Vacio>}
+            {!zonas.length && <Vacio>No hay zonas todavía: asígnalas en «Nodos y zonas».</Vacio>}
           </div>
         )}
       </Tarjeta>
@@ -131,7 +200,7 @@ export default function AlertasEmergenciaPage() {
         </Tarjeta>
 
         <Tarjeta titulo="Simular un evento (plan B del pitch)">
-          <p className="mb-3 text-[0.8rem] text-gray-500">Inserta una fila en eventos_riesgo con fuente «prueba». Se avisa igual que un evento real.</p>
+          <p className="mb-3 text-[0.8rem] text-gray-500">Registra un cambio de nivel con fuente «prueba». Se avisa igual que uno detectado por el motor de riesgo.</p>
           <form onSubmit={simular} className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div>
               <Etiqueta>Nodo</Etiqueta>

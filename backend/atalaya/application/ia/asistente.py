@@ -48,8 +48,8 @@ SECCIONES: tuple[tuple[tuple[str, ...], str], ...] = (
 3. Elige un nodo y un rango (15 min a 7 días) para ver inclinación, humedad del suelo, \
 lluvia, temperatura y humedad del aire.
 4. Abajo están los eventos de riesgo y cuántos WhatsApp salieron por cada uno.
-Los datos llegan del nodo por MQTT, el puente los guarda en Supabase y la pantalla se \
-actualiza sola cada pocos segundos.""",
+Los datos llegan del nodo por MQTT: su modelo de IA diagnostica cada lectura y la guarda \
+en Supabase. Atalaya confirma los cambios de nivel y la pantalla se actualiza sola.""",
     ),
     (
         (

@@ -1,10 +1,9 @@
 # Atalaya — sistema comunitario de alerta temprana, en microservicios con Docker Compose.
 # Cada servicio tiene su imagen y su contenedor, y se comunican por `atalaya_network`.
 #
-#   nodo ESP32 ─MQTT→ mosquitto ─→ puente-mqtt ─→ Supabase (lecturas_sensores)
-#   motor de riesgo (Carlos) ─→ Supabase (eventos_riesgo)
-#   emergencias-worker ─→ Supabase + whatsapp (alertas por zona, con prioridad)
-#   monitor-nodos ─→ Supabase (aviso nodo_offline a las autoridades)
+#   nodo ESP32 ─MQTT→ programa de IA (modelo de riesgo) ─→ Supabase (lecturas_sensores)
+#   emergencias-worker: lee lecturas → motor de riesgo → eventos (postgres) → whatsapp
+#   monitor-nodos: sin lecturas recientes → evento nodo_offline para las autoridades
 #   navegador ─→ frontend (React + Nginx:5173) ─→ backend (Django:8000)
 #   backend ─→ whatsapp (Node:3001), ollama (11434), Supabase
 #   whatsapp ─→ backend (webhooks firmados: ALTA, BAJA y estado de cada alerta)
@@ -102,7 +101,8 @@ services:
     build:
       context: ./backend
     ports:
-      - "${API_PORT:-8000}:8000"
+      # IP_PUBLICACION=127.0.0.1 en un VPS: solo se llega por el proxy HTTPS (Docker se salta ufw).
+      - "${IP_PUBLICACION:-0.0.0.0}:${API_PORT:-8000}:8000"
     env_file: *env-opcional
     environment:
       <<: *entorno-real
@@ -148,9 +148,10 @@ services:
       - atalaya_network
     restart: unless-stopped
 
-  # ── Microservicio de alertas: eventos_riesgo → WhatsApp por zona ──
-  # Avisa primero a las autoridades y luego a los vecinos, con prioridad en
-  # la cola del gateway. Una sola réplica: guarda el cursor del último evento.
+  # ── Microservicio de alertas: lecturas → motor de riesgo → WhatsApp ─
+  # Lee lecturas_sensores (Supabase), registra los cambios de nivel y avisa
+  # primero a las autoridades y luego a los vecinos, con prioridad en la cola
+  # del gateway. Una sola réplica: guarda los cursores de lecturas y eventos.
   emergencias-worker:
     profiles: [real]
     build:
@@ -357,7 +358,7 @@ services:
     environment:
       API_DESTINO: http://backend:8000
     ports:
-      - "${FRONTEND_PORT:-5173}:80"
+      - "${IP_PUBLICACION:-0.0.0.0}:${FRONTEND_PORT:-5173}:80"
     depends_on:
       - backend
     networks:

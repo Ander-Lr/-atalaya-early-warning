@@ -27,7 +27,7 @@ class RespuestaComando:
 
 
 def _zonas(nodos: IRepoNodos) -> list[str]:
-    return sorted({n.zona for n in nodos.estados() if n.zona})
+    return sorted({n.zona for n in nodos.registrados() if n.zona})
 
 
 class AtenderComando:

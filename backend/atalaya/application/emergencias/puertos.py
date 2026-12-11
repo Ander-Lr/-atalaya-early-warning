@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Protocol
 
+from atalaya.domain.emergencias.motor import Lectura
 from atalaya.domain.emergencias.riesgo import EventoRiesgo
 from atalaya.domain.shared.identificadores import IdPublico
 
@@ -20,6 +21,8 @@ class EstadoConexion:
     codigo_vinculacion: str | None = None
     # Texto del QR que muestra WhatsApp mientras espera; el navegador lo dibuja.
     qr: str | None = None
+    # Numero vinculado (solo digitos) cuando hay conexion.
+    numero: str | None = None
 
 
 class IConexionWhatsApp(Protocol):
@@ -73,8 +76,25 @@ class ResumenAlerta:
     ultima: datetime | None
 
 
+class IFuenteLecturas(Protocol):
+    """Lecturas de los sensores (lecturas_sensores en Supabase). Solo lectura.
+
+    Lanza ServicioNoDisponible si la fuente no responde o no esta configurada.
+    """
+
+    def nuevas(self, despues_de: int | None, desde: datetime, limite: int) -> Sequence[Lectura]:
+        """En orden de id. Sin cursor, las creadas desde 'desde'."""
+        ...
+
+    def ultima(self, nodo_id: str) -> datetime | None: ...
+
+    def serie(self, nodo_id: str, desde: datetime, cubeta_segundos: int) -> Sequence[PuntoLectura]:
+        """Promedios por cubeta para las graficas."""
+        ...
+
+
 class IConsultasMonitoreo(Protocol):
-    """Lecturas para el dashboard. Deben agregarse en la base, no en memoria."""
+    """Lo que muestra el dashboard: series de lecturas, eventos y alertas enviadas."""
 
     def lecturas(
         self, nodo_id: str, desde: datetime, cubeta_segundos: int

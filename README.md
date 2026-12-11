@@ -2,7 +2,7 @@
 
 # Atalaya
 
-Sistema comunitario de alerta temprana ante deslizamientos e inundaciones. Los nodos IoT miden la inclinación del talud, la humedad del suelo y la lluvia; Supabase evalúa el riesgo; Atalaya muestra el estado en vivo y avisa por WhatsApp a los vecinos suscritos a la zona en riesgo. Un asistente con IA local (Ollama) informa la situación de cada zona y redacta comunicados preventivos.
+Sistema comunitario de alerta temprana ante deslizamientos e inundaciones. Los nodos IoT miden la inclinación del talud, la humedad del suelo y la lluvia; un modelo de IA diagnostica cada lectura y la guarda en Supabase; Atalaya confirma los cambios de nivel, muestra el estado en vivo y avisa por WhatsApp a los vecinos suscritos a la zona en riesgo. Un asistente con IA local (Ollama) informa la situación de cada zona y redacta comunicados preventivos.
 
 Nació del prototipo presentado en EcoHack ESPE 2026 (nodo ESP32 + puente MQTT + panel web), que se integró aquí como servicios: `iot/puente-mqtt` y el módulo `emergencias` del backend.
 
@@ -25,6 +25,7 @@ Sede Santo Domingo de los Tsáchilas
 3. [Usar la aplicación web y probar la API con Postman](#3-usar-la-aplicación-web-y-probar-la-api-con-postman)
 4. [Integraciones reales opcionales](#4-integraciones-reales-opcionales)
 5. [Sistema completo con WhatsApp](#5-sistema-completo-con-whatsapp)
+   - [Despliegue en un VPS con Ubuntu](#despliegue-en-un-vps-con-ubuntu)
 6. [Pruebas automatizadas](#6-pruebas-automatizadas)
 7. [Solución de problemas](#7-solución-de-problemas)
 8. [Estructura del proyecto](#8-estructura-del-proyecto)
@@ -181,7 +182,7 @@ Notas:
 - Los archivos de muestra que usan las colecciones están en `postman/archivos/`. Si Postman no los encuentra, configura esa carpeta como directorio de trabajo en *Settings > General > Working directory*.
 - Los códigos de verificación llegan a Mailpit (`http://localhost:8025`) y las colecciones los leen solas.
 - La colección 02 se ejecuta una vez por arranque, porque activa el doble factor de la cuenta staff. Para repetirla, usa `./levantar.sh --prueba --limpio`.
-- Sin `backend/.env.supabase`, las peticiones de monitoreo esperan 503 en `application/problem+json`; con Supabase, 200.
+- Sin `backend/.env.supabase`, el estado en vivo de los nodos y sus lecturas esperan 503 en `application/problem+json`; eventos, alertas, nodos registrados y suscriptores responden 200 siempre, porque viven en la base de Atalaya.
 - Cuenta staff de prueba: `staff@prueba.local` con clave `clave-larga-123`. Solo existe en este entorno.
 - Para el doble factor se usa Google Authenticator o cualquier aplicación TOTP.
 
@@ -224,11 +225,16 @@ El script indica al final qué variables hay que cambiar en el entorno de Postma
 
 ### Monitoreo y alertas con Supabase
 
-1. En el SQL Editor de Supabase ejecuta `infra/supabase/emergencias.sql` (tablas de suscriptores y alertas enviadas). Las tablas de nodos, lecturas y eventos de riesgo son del motor de riesgo de Carlos.
-2. Copia `backend/.env.supabase.example` como `backend/.env.supabase` y completa `SUPABASE_URL` y `SUPABASE_SERVICE_KEY` (clave secreta, nunca la publicable).
-3. Opcional: `EMERGENCIAS_NUMERO_WHATSAPP` con el número vinculado, para generar el QR de inscripción de cada zona.
+Atalaya solo **lee** la tabla `lecturas_sensores`, que escribe el programa de IA del nodo (MQTT → modelo `modelo_riesgo_rf` → Supabase, con `nivel_riesgo_ia`, `confianza_ia` y `diagnostico_ia`). No hay que ejecutar ningún SQL en ese proyecto: nodos, eventos, suscriptores y alertas viven en el PostgreSQL de Atalaya.
 
-Sin acceso al proyecto de Carlos, se puede probar con un Supabase propio: ejecuta `infra/supabase/sandbox.sql` (copia de las tablas con el nodo `nodo1` de Valle Hermoso) y luego el simulador, que inserta lecturas cada 3 s y crea eventos al cambiar el nivel:
+1. Copia `backend/.env.supabase.example` como `backend/.env.supabase` y completa `SUPABASE_URL` y `SUPABASE_SERVICE_KEY` (clave secreta, nunca la publicable).
+2. Levanta con `./levantar.sh`. Cada nodo aparece solo con su primera lectura.
+3. En **Alertas de emergencia → Nodos y zonas** asigna a cada nodo su zona, el punto seguro y la ruta de evacuación: es lo que dicen las alertas.
+4. Opcional: `EMERGENCIAS_NUMERO_WHATSAPP`. Si falta, los QR de inscripción usan el número vinculado en Conexión WhatsApp.
+
+**Motor de riesgo** (`emergencias-worker`). Cada lectura se evalúa con las reglas de umbral (inclinación > 25° o `alerta_deslizamiento`, suelo > 80 % con lluvia > 60 % o `alerta_inundacion` → peligro; inclinación > 12° o suelo > 65 % → precaución) y con el diagnóstico de la IA cuando su confianza es de al menos 60 %; gana el nivel más alto. Para subir hacen falta 2 lecturas seguidas y para bajar, 5. Solo los cambios confirmados se registran como evento y se avisan por WhatsApp.
+
+Sin el nodo real, se puede probar con un Supabase propio: ejecuta `infra/supabase/sandbox.sql` (crea solo `lecturas_sensores`) y luego el simulador, que inserta cada 3 s lecturas con el mismo formato del programa de IA:
 
 ```bash
 python3 infra/supabase/simulador.py --escenario deslizamiento   # o inundacion, normal
@@ -241,7 +247,7 @@ cp backend/.env.iot.example backend/.env.iot
 ./levantar.sh
 ```
 
-Levanta `mosquitto` (puerto 1883) y `puente-mqtt`, que recibe lo que publica cada nodo en `ecohack/<nodo>/sensores`, valida los números y lo guarda en la tabla `lecturas` de Supabase. Necesita `backend/.env.supabase`. El broker acepta conexiones anónimas: úsalo solo en una red local de demostración.
+Levanta `mosquitto` (puerto 1883) y `puente-mqtt`, que recibe lo que publica cada nodo en `ecohack/<nodo>/sensores`, valida los números y lo guarda en `lecturas_sensores` de Supabase, sin diagnóstico de IA. Necesita `backend/.env.supabase`. Si ya corre el programa de IA del nodo, no levantes el puente: los dos escribirían cada lectura dos veces. El broker acepta conexiones anónimas: úsalo solo en una red local de demostración.
 
 ### Asistente de IA con Ollama
 
@@ -307,6 +313,72 @@ La clave del administrador está en `ADMIN_PASSWORD` dentro de `backend/.env.sec
 
 El modo prueba y producción usan los mismos puertos. Al levantar producción, el script apaga el modo prueba si estaba arriba; al revés, te pide apagar producción primero.
 
+### Despliegue en un VPS con Ubuntu
+
+Probado en Ubuntu 22.04 y 24.04. El VPS necesita al menos 2 vCPU, 4 GB de RAM y 20 GB de disco. Necesitas un dominio que apunte a la IP del VPS (registro A), porque el inicio de sesión del panel usa cookies seguras que solo funcionan con HTTPS.
+
+**1. Docker y el repositorio**
+
+```bash
+sudo apt update && sudo apt install -y git make ca-certificates curl
+curl -fsSL https://get.docker.com | sudo sh
+sudo usermod -aG docker $USER      # cierra la sesión SSH y vuelve a entrar
+git clone <url-del-repositorio> atalaya && cd atalaya
+```
+
+**2. Los archivos que no están en el repositorio.** Cópialos desde tu equipo con `scp`; nunca los subas a Git:
+
+```bash
+# desde tu equipo, en la carpeta del proyecto
+scp backend/.env.supabase usuario@IP_DEL_VPS:~/atalaya/backend/
+scp backend/.env.gmail    usuario@IP_DEL_VPS:~/atalaya/backend/   # si usas Gmail
+```
+
+En el VPS, crea `backend/.env` solo con estas líneas. No copies `backend/.env.example` completo: sus valores vacíos taparían los secretos que genera el script.
+
+```bash
+IP_PUBLICACION=127.0.0.1
+ALLOWED_HOSTS=atalaya.midominio.com,localhost,127.0.0.1,backend
+FRONTEND_URL=https://atalaya.midominio.com
+CSRF_TRUSTED_ORIGINS=https://atalaya.midominio.com
+```
+
+Con `IP_PUBLICACION=127.0.0.1` la API (8000) y la web (5173) solo se abren dentro del VPS. Es necesario porque **Docker publica sus puertos aunque `ufw` los bloquee**. Si usas Google, cambia también su URI de retorno en la consola de Google y en `backend/.env.google`.
+
+**3. Levantar y vincular WhatsApp**
+
+```bash
+./levantar.sh          # genera backend/.env.secretos, migra y crea el administrador
+./levantar.sh --qr     # escanea el QR desde WhatsApp > Dispositivos vinculados
+```
+
+**4. HTTPS con Caddy**, que pide y renueva el certificado solo:
+
+```bash
+sudo apt install -y caddy
+sudo tee /etc/caddy/Caddyfile > /dev/null <<'CADDY'
+atalaya.midominio.com {
+    reverse_proxy /admin/* 127.0.0.1:8000
+    reverse_proxy /static/* 127.0.0.1:8000
+    reverse_proxy 127.0.0.1:5173
+}
+CADDY
+sudo systemctl reload caddy
+```
+
+**5. Firewall.** Abre solo SSH y la web. Si los nodos ESP32 envían por MQTT a este VPS (`backend/.env.iot`), abre también el 1883. El broker acepta conexiones anónimas, así que limítalo a la IP de la red de los nodos.
+
+```bash
+sudo ufw allow OpenSSH && sudo ufw allow 80,443/tcp && sudo ufw enable
+```
+
+**Mantenimiento**
+
+- Los contenedores se reinician solos tras un reinicio del VPS (`restart: unless-stopped`).
+- Actualizar: `git pull && ./levantar.sh`. Las migraciones se aplican al arrancar.
+- Respalda fuera del VPS `backend/.env.secretos` (sin él no se abre la base), `backend/.env.*` y `backend/whatsapp_api/auth_info_baileys/` (la sesión de WhatsApp; sin ella hay que volver a escanear el QR).
+- Respaldo de la base: `docker compose -p atalaya exec -T postgres pg_dump -U atalaya_user atalaya_db > respaldo.sql`.
+
 ---
 
 ## 6. Pruebas automatizadas
@@ -369,9 +441,9 @@ frontend/
 ├── src/pages/            una página por módulo y las pantallas de acceso
 └── docker/               configuración de Nginx (proxy de /api al backend)
 iot/
-├── puente-mqtt/          MQTT de los nodos → tabla lecturas de Supabase
+├── puente-mqtt/          MQTT de los nodos → lecturas_sensores (sin IA)
 └── mosquitto/            configuración del broker
-infra/supabase/           SQL del módulo, sandbox y simulador de nodos
+infra/supabase/           tabla de prueba (sandbox.sql) y simulador del nodo con IA
 logo/                     logo original
 postman/                  colecciones 01 y 02, entorno local y archivos de muestra
 compose.yaml              orquestación con los perfiles real, ci, iot e ia

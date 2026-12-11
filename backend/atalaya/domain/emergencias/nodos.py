@@ -34,6 +34,32 @@ class EstadoNodo:
         return self.ultimo_offline is None or self.ultimo_offline < self.ultima_lectura
 
 
+@dataclass(frozen=True, slots=True)
+class DatosNodo:
+    """Lo que el staff completa de un nodo: sale en las alertas de su zona."""
+
+    zona: str
+    nombre: str | None = None
+    punto_seguro: str | None = None
+    ruta: str | None = None
+    lat: float | None = None
+    lon: float | None = None
+
+    def __post_init__(self) -> None:
+        if not self.zona.strip() or len(self.zona) > 80:
+            raise DatosInvalidos("La zona es obligatoria y tiene hasta 80 caracteres.", "zona")
+        if self.nombre and len(self.nombre) > 80:
+            raise DatosInvalidos("El nombre tiene hasta 80 caracteres.", "nombre")
+        for campo in ("punto_seguro", "ruta"):
+            valor = getattr(self, campo)
+            if valor and len(valor) > 160:
+                raise DatosInvalidos("Usa hasta 160 caracteres.", campo)
+        if self.lat is not None and not -90 <= self.lat <= 90:
+            raise DatosInvalidos("La latitud va de -90 a 90.", "lat")
+        if self.lon is not None and not -180 <= self.lon <= 180:
+            raise DatosInvalidos("La longitud va de -180 a 180.", "lon")
+
+
 class Rango(StrEnum):
     """Ventanas del dashboard. Con mas tiempo se agrupa en cubetas para no traer
     decenas de miles de lecturas (una cada 3 s son 28.800 al dia por nodo)."""

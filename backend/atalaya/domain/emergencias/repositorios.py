@@ -1,4 +1,8 @@
-"""Repositorios del modulo de emergencias. Hoy los implementa Supabase (PostgREST)."""
+"""Repositorios del modulo de emergencias.
+
+Los implementa la base propia de Atalaya. Las lecturas de los sensores no estan
+aqui: llegan por IFuenteLecturas (application/emergencias/puertos.py) desde Supabase.
+"""
 
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -6,7 +10,7 @@ from datetime import datetime
 from enum import StrEnum
 from typing import Protocol
 
-from atalaya.domain.emergencias.nodos import EstadoNodo
+from atalaya.domain.emergencias.nodos import DatosNodo, EstadoNodo
 from atalaya.domain.emergencias.politica import Plantilla, Rol
 from atalaya.domain.emergencias.riesgo import EventoRiesgo, NuevoEvento
 from atalaya.domain.emergencias.suscripcion import Suscriptor
@@ -44,14 +48,34 @@ class IRepoEventos(Protocol):
     def obtener(self, evento_id: int) -> EventoRiesgo | None: ...
 
     def registrar(self, evento: NuevoEvento) -> int:
-        """Inserta y devuelve el id. Solo para nodo_offline y pruebas."""
+        """Inserta y devuelve el id."""
+        ...
+
+    def ultimo(self, nodo_id: str) -> EventoRiesgo | None:
+        """El evento de riesgo mas reciente del nodo, sin contar los nodo_offline."""
         ...
 
 
 class IRepoNodos(Protocol):
-    def estados(self) -> Sequence[EstadoNodo]: ...
+    def estados(self) -> Sequence[EstadoNodo]:
+        """Nodos registrados con su ultima lectura. Necesita la fuente de lecturas."""
+        ...
 
-    def obtener(self, nodo_id: str) -> EstadoNodo | None: ...
+    def registrados(self) -> Sequence[EstadoNodo]:
+        """Nodos registrados con su nivel, sin consultar las lecturas."""
+        ...
+
+    def obtener(self, nodo_id: str) -> EstadoNodo | None:
+        """Datos del nodo y su nivel, sin la ultima lectura."""
+        ...
+
+    def asegurar(self, nodo_id: str) -> bool:
+        """Registra sin zona un nodo que aparece en las lecturas. True si era nuevo."""
+        ...
+
+    def actualizar(self, nodo_id: str, datos: DatosNodo) -> EstadoNodo | None:
+        """None si el nodo no esta registrado."""
+        ...
 
 
 class IRepoSuscriptores(Protocol):

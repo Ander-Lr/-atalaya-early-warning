@@ -86,9 +86,7 @@ class ConfirmarMfa:
                 raise EstadoInvalido("El doble factor ya está activo.")
             if not cuenta.mfa_secreto_pendiente:
                 raise EstadoInvalido("No hay una activación pendiente.")
-            paso = self._totp.paso_valido(
-                cuenta.mfa_secreto_pendiente, codigo, self._reloj.ahora()
-            )
+            paso = self._totp.paso_valido(cuenta.mfa_secreto_pendiente, codigo, self._reloj.ahora())
             if paso is None:
                 raise DatosInvalidos("El código no es válido.", "codigo")
             cuenta.confirmar_mfa(paso)

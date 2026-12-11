@@ -1,86 +1,89 @@
-# ── Python / Django ──────────────────────────────────────
-backend/venv/
-backend/__pycache__/
-backend/**/__pycache__/
-backend/**/*.pyc
-backend/**/*.pyo
-backend/.env
-backend/.env.gmail
-backend/.env.google
-backend/.env.paypal
-backend/.env.payphone
-backend/.env.ia
-backend/.env.supabase
-backend/.env.secretos
-/.env
-/.env.*
-!/.env.example
-backend/db.sqlite3
+# Atalaya · lo que NO es parte del proyecto. Revisado para `git add .`:
+# nada de secretos, sesiones, dependencias, compilados ni datos locales.
 
-# ── Media subida por usuarios ─────────────────────────────
-backend/media/
+# ── Secretos e integraciones (solo se suben las plantillas *.example) ─────────
+.env
+.env.*
+!.env.example
+!.env.*.example
+backend/.env.*
+!backend/.env.example
+!backend/.env.*.example
+# Copias de respaldo de los .env (levantar.sh y cambios manuales)
+*.anterior
+*.bak
+# Claves y certificados sueltos
+*.pem
+*.key
+*.p12
+*.pfx
+id_rsa*
+# Prototipo del hackatón: tiene claves escritas en el código
+ecohack-espe/
 
-# ── Node.js ───────────────────────────────────────────────
-backend/whatsapp_api/node_modules/
-
-# ── Sesión de WhatsApp (NO subir nunca) ───────────────────
+# ── Sesión de WhatsApp (credenciales del número: NUNCA subir) ─────────────────
+backend/whatsapp_api/auth_info_baileys/
+backend/whatsapp_api/baileys_store.json
 backend/whatsapp_api/.wwebjs_auth/
 backend/whatsapp_api/.wwebjs_cache/
 backend/whatsapp_api/session/
 
-# ── Sesión Baileys (credenciales WhatsApp) ────────────────
-backend/whatsapp_api/auth_info_baileys/
-backend/whatsapp_api/baileys_store.json
+# ── Python ────────────────────────────────────────────────────────────────────
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.mypy_cache/
+.ruff_cache/
+.pytest_cache/
+.coverage
+htmlcov/
+*.egg-info/
 
-# ── Frontend build / dependencias ────────────────────────
-frontend/node_modules/
+# ── Django: datos y archivos generados ────────────────────────────────────────
+backend/db.sqlite3
+backend/media/
+backend/staticfiles/
+backend/logs/
+
+# ── Node.js ───────────────────────────────────────────────────────────────────
+node_modules/
 frontend/dist/
+.npm/
+npm-debug.log*
 
-# ── Informe / documentos Word ────────────────────────────
+# ── Herramientas locales ──────────────────────────────────────────────────────
+.cache/
+.claude/
+CLAUDE.md
+.vscode/
+.idea/
+*.swp
+*~
+
+# ── Documentos de trabajo que no son código ───────────────────────────────────
 *.docx
 *.doc
-~$*.docx
-
-# ── PDF y presentaciones ─────────────────────────────────
+~$*
 *.pdf
-# Archivos de muestra que usa la coleccion 05 de Postman.
 !postman/archivos/*.pdf
 *.pptx
 *.ppt
-
-# ── Notas, guías y prompts internos (solo en el equipo local) ─
-# El README.md y la guía de reproducción de pruebas sí se suben;
-# el resto de .md sueltos en la raíz, no.
+# Notas sueltas en la raíz: solo el README y la guía de pruebas se suben
 /*.md
 !/README.md
 !/REPRODUCIR_PRUEBAS.md
-
-# ── Imágenes/diagramas de documentación en la raíz ───────
-# (los recursos reales de la app, dentro de frontend/backend, no se tocan)
 /*.png
 /*.jpg
 /*.jpeg
 /*.gif
 /*.svg
+# docs/ es local, salvo el registro de cambios de la API
+docs/*
+!docs/api-changes.md
 
-# ── Docs internos que no van al repo ─────────────────────
-COMO_CONECTAR_WHATSAPP.md
-CONCEPTOS_DISTRIBUIDOS.md
-GUIA_REACT_FRONTEND.md
-SUSTENTACION_TECNICA.md
-
-# ── node_modules a nivel raíz (backend/frontend ya cubiertos arriba) ─
-/node_modules/
-iot/puente-mqtt/node_modules/
-
-# ── Archivos del sistema ──────────────────────────────────
+# ── Sistema operativo y temporales ────────────────────────────────────────────
 .DS_Store
 Thumbs.db
 *.log
 *.tmp
-
-docs/
-
-CLAUDE.md
-ecohack-espe
-contexto**/__pycache__/

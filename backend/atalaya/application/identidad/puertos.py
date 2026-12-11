@@ -45,9 +45,7 @@ class ITotp(Protocol):
 class IColaCorreos(Protocol):
     def encolar_verificacion(self, nombre: str, correo: str, codigo: str) -> None: ...
 
-    def encolar_recuperacion(
-        self, nombre: str, correo: str, token: str, minutos: int
-    ) -> None: ...
+    def encolar_recuperacion(self, nombre: str, correo: str, token: str, minutos: int) -> None: ...
 
 
 @dataclass(frozen=True, slots=True)
