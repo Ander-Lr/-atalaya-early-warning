@@ -1,0 +1,71 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  calidad:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Secretos
+        working-directory: .
+        run: >
+          docker run --rm -v "$PWD":/repo zricethezav/gitleaks:v8.18.4
+          detect --source=/repo --no-banner --redact
+      - name: Lint, arquitectura, unitarias y migraciones
+        run: make check
+      - name: Gateway
+        run: make test-gateway
+      - name: Integracion
+        run: make test-int
+
+  frontend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Dependencias
+        run: npm ci --no-audit --no-fund
+      - name: Lint
+        run: npm run lint
+      - name: Compilacion
+        run: npm run build
+      - name: Imagen Docker
+        run: docker build -q -t atalaya-frontend .
+
+  iot:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: iot/puente-mqtt
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: iot/puente-mqtt/package-lock.json
+      - name: Dependencias
+        run: npm ci --no-audit --no-fund
+      - name: Pruebas del puente MQTT
+        run: npm test
+      - name: Imagen Docker
+        run: docker build -q -t atalaya-puente-mqtt .
