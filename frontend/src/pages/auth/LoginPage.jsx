@@ -9,6 +9,10 @@ import GoogleButton from '../../components/auth/GoogleButton'
 import { useAuth } from '../../context/AuthContext'
 import { rutaDelPaso } from './pasos'
 
+// Google solo acepta retornos HTTPS con dominio: sin eso el boton queda oculto.
+// Se activa al compilar con VITE_ACCESO_GOOGLE=true.
+const ACCESO_GOOGLE = import.meta.env.VITE_ACCESO_GOOGLE === 'true'
+
 export default function LoginPage() {
   const { iniciarSesion } = useAuth()
   const navigate = useNavigate()
@@ -46,8 +50,12 @@ export default function LoginPage() {
         <Link className={claseEnlace} to="/registro">Crear cuenta nueva</Link>
       </div>
 
-      <div className="my-5 flex items-center gap-2.5 text-[0.8rem] text-gray-400 before:h-px before:flex-1 before:bg-gray-200 after:h-px after:flex-1 after:bg-gray-200">o</div>
-      <GoogleButton onError={setError} />
+      {ACCESO_GOOGLE && (
+        <>
+          <div className="my-5 flex items-center gap-2.5 text-[0.8rem] text-gray-400 before:h-px before:flex-1 before:bg-gray-200 after:h-px after:flex-1 after:bg-gray-200">o</div>
+          <GoogleButton onError={setError} />
+        </>
+      )}
     </AuthCard>
   )
 }
