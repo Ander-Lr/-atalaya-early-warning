@@ -4,7 +4,16 @@ if (typeof globalThis.crypto === 'undefined') {
     globalThis.crypto = webcrypto;
 }
 
-const { default: makeWASocket, useMultiFileAuthState, DisconnectReason, Browsers, fetchLatestBaileysVersion } = require('@whiskeysockets/baileys');
+// Baileys 7 solo se publica como modulo ES: se carga con import() al conectar.
+// La 6.x ya no puede enviar (WhatsApp responde bad-request incluso a uno mismo).
+let makeWASocket, useMultiFileAuthState, DisconnectReason, fetchLatestBaileysVersion;
+async function cargarBaileys() {
+    if (makeWASocket) return;
+    const baileys = await import('@whiskeysockets/baileys');
+    const porDefecto = baileys.default;
+    makeWASocket = baileys.makeWASocket || (typeof porDefecto === 'function' ? porDefecto : porDefecto?.default);
+    ({ useMultiFileAuthState, DisconnectReason, fetchLatestBaileysVersion } = baileys);
+}
 const { Boom } = require('@hapi/boom');
 const express = require('express');
 const qrcode = require('qrcode-terminal');
@@ -166,6 +175,7 @@ async function startClient() {
     }
 
     try {
+        await cargarBaileys();
         // Obtener la versión más reciente de WhatsApp Web
         const { version } = await fetchLatestBaileysVersion();
         console.log(`[WhatsApp] Usando versión WA: ${version.join('.')}`);
@@ -256,8 +266,9 @@ async function startClient() {
             if (type !== 'notify') return;
             for (const msg of messages) {
                 if (msg.key.fromMe) continue;
-                // Con LID el número real viene en senderPn, no en remoteJid
-                const jid = msg.key.senderPn || msg.key.remoteJid || '';
+                // Con LID el número real viene en remoteJidAlt (Baileys 7) o senderPn (6.x)
+                const jid = [msg.key.remoteJid, msg.key.remoteJidAlt, msg.key.senderPn]
+                    .find(j => j && j.endsWith('@s.whatsapp.net')) || '';
                 if (!jid.endsWith('@s.whatsapp.net')) continue;
 
                 const number = jid.replace('@s.whatsapp.net', '');
