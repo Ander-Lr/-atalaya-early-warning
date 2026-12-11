@@ -326,9 +326,15 @@ async function processSendQueue() {
             continue;
         }
 
-        const jid = `${cleanNumber}@s.whatsapp.net`;
+        let jid = `${cleanNumber}@s.whatsapp.net`;
 
         try {
+            // WhatsApp responde "bad-request" si el numero no existe o si exige otro JID
+            // (cuentas migradas a LID): se consulta antes y se usa el JID que devuelve.
+            const [consulta] = await sock.onWhatsApp(jid).catch(() => []);
+            if (consulta && !consulta.exists) throw new Error('El número no tiene WhatsApp.');
+            if (consulta?.jid) jid = consulta.jid;
+
             let msgResult;
 
             if (media_base64 && media_mimetype) {
